@@ -68,6 +68,8 @@ workflow CUTANDRUN {
         ch_bigwig,
         PEAK_CALLING.out.macs2_peaks,
         PEAK_CALLING.out.homer_peaks,
+        PEAK_CALLING.out.seacr_peaks,
+        PEAK_CALLING.out.epic2_peaks,
         PEAK_CALLING.out.active_sample_peaks,
         PEAK_CALLING.out.replicated_peaks,
         PEAK_CALLING.out.master_peaks,
@@ -114,6 +116,8 @@ workflow CUTANDRUN {
     bigwig                = ch_bigwig
     macs2_peaks           = PEAK_CALLING.out.macs2_peaks
     homer_peaks           = PEAK_CALLING.out.homer_peaks
+    seacr_peaks           = PEAK_CALLING.out.seacr_peaks
+    epic2_peaks           = PEAK_CALLING.out.epic2_peaks
     replicated_peaks      = PEAK_CALLING.out.replicated_peaks
     master_peaks          = PEAK_CALLING.out.master_peaks
     annotated_peaks       = PEAK_ANNOTATION_AND_DIFF.out.annotated_peaks

@@ -26,6 +26,8 @@ workflow QC_AND_PLOTS {
     ch_bigwig                 // channel: [ val(meta), path(bw) ]
     ch_macs2_peaks            // channel: [ val(meta), path(bed) ]
     ch_homer_peaks            // channel: [ val(meta), path(bed) ]
+    ch_seacr_peaks            // channel: [ val(meta), path(bed) ]
+    ch_epic2_peaks            // channel: [ val(meta), path(bed) ]
     ch_active_sample_peaks    // channel: [ val(meta), path(bed) ]
     ch_replicated_peaks       // channel: [ val(meta), path(bed) ]
     ch_master_peaks           // channel: [ val(meta), path(bed) ]
@@ -114,6 +116,8 @@ workflow QC_AND_PLOTS {
         // Plot 1: Peak Count & Replicate Overlap Bar Chart
         def ch_all_peak_files = ch_macs2_peaks
             .mix(ch_homer_peaks)
+            .mix(ch_seacr_peaks)
+            .mix(ch_epic2_peaks)
             .mix(ch_active_sample_peaks)
             .mix(ch_replicated_peaks)
             .mix(ch_master_peaks)

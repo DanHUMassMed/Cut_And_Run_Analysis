@@ -8,6 +8,8 @@
 
 include { MACS2_CALLPEAK            } from '../../../modules/local/macs2/callpeak/main'
 include { HOMER_FINDPEAKS           } from '../../../modules/local/homer/findpeaks/main'
+include { SEACR_CALLPEAK            } from '../../../modules/local/seacr/callpeak/main'
+include { EPIC2_CALLPEAK            } from '../../../modules/local/epic2/callpeak/main'
 include { BEDTOOLS_FILTER_PEAKS     } from '../../../modules/local/bedtools/filter_peaks/main'
 include { BEDTOOLS_MERGE_REPLICATES } from '../../../modules/local/bedtools/merge_replicates/main'
 include { BEDTOOLS_MERGE_MASTER     } from '../../../modules/local/bedtools/merge_master/main'
@@ -103,25 +105,48 @@ workflow PEAK_CALLING {
     }
 
     //
-    // Select active per-sample peaks for Step d (MACS2, HOMER, or pre-existing)
+    // Step c (3): Calling peaks with SEACR
     //
-    if (!(params.active_peak_caller in ['macs2', 'homer'])) {
-        error("Invalid params.active_peak_caller='${params.active_peak_caller}'. Must be 'macs2' or 'homer'.")
+    def ch_seacr_peaks = channel.empty()
+    if (params.run_seacr_callpeak) {
+        def chrom_sizes_seacr = file(params.chrom_sizes, checkIfExists: true)
+        SEACR_CALLPEAK(ch_macs2_input, chrom_sizes_seacr)
+        ch_seacr_peaks = SEACR_CALLPEAK.out.merge_ready_bed
     }
 
+    //
+    // Step c (4): Calling peaks with epic2
+    //
+    def ch_epic2_peaks = channel.empty()
+    if (params.run_epic2_callpeak) {
+        def chrom_sizes_epic2 = file(params.chrom_sizes, checkIfExists: true)
+        EPIC2_CALLPEAK(ch_macs2_input, chrom_sizes_epic2)
+        ch_epic2_peaks = EPIC2_CALLPEAK.out.merge_ready_bed
+    }
+
+    //
+    // Select active per-sample peaks for Step d (MACS2, HOMER, SEACR, epic2, or pre-existing)
+    //
+    def valid_callers = ['macs2', 'homer', 'seacr', 'epic2']
+    if (!(params.active_peak_caller in valid_callers)) {
+        error("Invalid params.active_peak_caller='${params.active_peak_caller}'. Must be one of: ${valid_callers.join(', ')}.")
+    }
+
+    def caller_config = [
+        macs2: [ enabled: params.run_macs2_callpeak,  peaks: ch_macs2_peaks, toggle: 'run_macs2_callpeak'  ],
+        homer: [ enabled: params.run_homer_findpeaks, peaks: ch_homer_peaks, toggle: 'run_homer_findpeaks' ],
+        seacr: [ enabled: params.run_seacr_callpeak,  peaks: ch_seacr_peaks, toggle: 'run_seacr_callpeak'  ],
+        epic2: [ enabled: params.run_epic2_callpeak,  peaks: ch_epic2_peaks, toggle: 'run_epic2_callpeak'  ]
+    ]
+    def any_caller_enabled = caller_config.values().any { cfg -> cfg.enabled }
+    def selected_caller    = caller_config[params.active_peak_caller]
+
     def ch_active_sample_peaks = ch_existing_sample_peaks
-    if (params.active_peak_caller == 'homer') {
-        if (params.run_homer_findpeaks) {
-            ch_active_sample_peaks = ch_homer_peaks
-        } else if (params.run_macs2_callpeak) {
-            error("params.active_peak_caller is 'homer', but params.run_homer_findpeaks is false while params.run_macs2_callpeak is true. Enable run_homer_findpeaks, set active_peak_caller = 'macs2', or disable both callers to use pre-existing peaks.")
-        }
-    } else if (params.active_peak_caller == 'macs2') {
-        if (params.run_macs2_callpeak) {
-            ch_active_sample_peaks = ch_macs2_peaks
-        } else if (params.run_homer_findpeaks) {
-            error("params.active_peak_caller is 'macs2', but params.run_macs2_callpeak is false while params.run_homer_findpeaks is true. Enable run_macs2_callpeak, set active_peak_caller = 'homer', or disable both callers to use pre-existing peaks.")
-        }
+    if (selected_caller.enabled) {
+        ch_active_sample_peaks = selected_caller.peaks
+    } else if (any_caller_enabled) {
+        def enabled_names = caller_config.findAll { _k, cfg -> cfg.enabled }.keySet().sort().join(', ')
+        error("params.active_peak_caller is '${params.active_peak_caller}', but params.${selected_caller.toggle} is false while other peak caller(s) are enabled (${enabled_names}). Enable ${selected_caller.toggle}, switch active_peak_caller, or disable all callers to use pre-existing peaks.")
     }
 
     //
@@ -194,6 +219,8 @@ workflow PEAK_CALLING {
     emit:
     macs2_peaks           = ch_macs2_peaks
     homer_peaks           = ch_homer_peaks
+    seacr_peaks           = ch_seacr_peaks
+    epic2_peaks           = ch_epic2_peaks
     active_sample_peaks   = ch_active_sample_peaks
     filter_stats          = ch_filter_stats
     replicated_peaks      = ch_replicated_peaks

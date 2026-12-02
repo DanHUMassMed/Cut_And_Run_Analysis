@@ -768,6 +768,8 @@ def main() -> None:
         "_filtered_peaks.bed",
         "_macs2_merge_ready_peaks.bed",
         "_homer_merge_ready_peaks.bed",
+        "_seacr_merge_ready_peaks.bed",
+        "_epic2_merge_ready_peaks.bed",
         "_merge_ready_peaks.bed",
         "_peaks.narrowPeak",
         "_peaks.broadPeak",
