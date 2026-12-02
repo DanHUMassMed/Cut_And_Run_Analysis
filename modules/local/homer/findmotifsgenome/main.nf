@@ -19,6 +19,7 @@ process HOMER_FINDMOTIFSGENOME {
     input:
     tuple val(meta), path(peaks_bed)
     val genome_name
+    path homer_dir
 
     output:
     tuple val(meta), path("${prefix}_homer_motifs"), emit: motifs_dir
@@ -29,6 +30,9 @@ process HOMER_FINDMOTIFSGENOME {
     def args = task.ext.args ?: ''
     prefix = task.ext.prefix ?: "${meta.id}"
     """
+    setup_staged_homer.sh "${homer_dir}" homer_local
+    export PATH="\${PWD}/homer_local/bin:\${PATH}"
+
     findMotifsGenome.pl \\
         ${peaks_bed} \\
         ${genome_name} \\

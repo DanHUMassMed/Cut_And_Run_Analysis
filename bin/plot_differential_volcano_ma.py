@@ -15,6 +15,7 @@ from cutandrun_plot_utils import (
     DifferentialPeakRow,
     configure_matplotlib_style,
     despine_axis,
+    load_samplesheet,
     parse_homer_differential_table,
     save_dual_figure,
 )
@@ -25,6 +26,7 @@ def parse_args() -> argparse.Namespace:
         description="Generate Volcano & MA plots and top differential gene TSV from HOMER differential peaks."
     )
     parser.add_argument("--diff-file", type=Path, required=True, help="HOMER *_differential_peaks.txt")
+    parser.add_argument("--samplesheet", type=Path, required=False, default=None, help="Optional samplesheet.csv for sample-matched tag-column grouping")
     parser.add_argument("--contrast-id", type=str, required=False, default=None, help="Contrast identifier")
     parser.add_argument("--treatment", type=str, required=False, default="Treatment", help="Treatment condition label")
     parser.add_argument("--background", type=str, required=False, default="Background", help="Background condition label")
@@ -379,7 +381,13 @@ def main() -> None:
     treatment, background = infer_contrast_labels(contrast_id, args.treatment, args.background)
     out_prefix = args.out_prefix or Path(f"{contrast_id}_volcano_ma")
 
-    rows = parse_homer_differential_table(args.diff_file)
+    samplesheet_map = load_samplesheet(args.samplesheet) if args.samplesheet else None
+    rows = parse_homer_differential_table(
+        args.diff_file,
+        samplesheet_map=samplesheet_map,
+        treatment=treatment,
+        background=background,
+    )
     render_volcano_and_ma(
         rows=rows,
         contrast_id=contrast_id,

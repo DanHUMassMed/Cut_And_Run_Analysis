@@ -19,6 +19,7 @@ process HOMER_GETDIFFERENTIALPEAKS {
     input:
     tuple val(meta), path(treatment_tagdirs), path(background_tagdirs), path(peaks_bed)
     val genome_name
+    path homer_dir
 
     output:
     tuple val(meta), path("${prefix}_differential_peaks.txt"), emit: txt
@@ -34,6 +35,9 @@ process HOMER_GETDIFFERENTIALPEAKS {
     def diff_alg   = (is_unrep && treat_list.size() < 2 && bg_list.size() < 2 && !args.contains('-edgeR') && !args.contains('-DESeq')) ? '-edgeR -balanced' : ''
     def unrep_warn = is_unrep ? "echo 'WARNING: Running UNREPLICATED differential analysis for ${prefix} (treatment n=${treat_list.size()}, background n=${bg_list.size()}) — exploratory fold-change only.' >&2" : ''
     """
+    setup_staged_homer.sh "${homer_dir}" homer_local
+    export PATH="\${PWD}/homer_local/bin:\${PATH}"
+
     ${unrep_warn}
     getDifferentialPeaksReplicates.pl \\
         -t ${treatment_tagdirs} \\

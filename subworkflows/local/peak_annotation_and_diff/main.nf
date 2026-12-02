@@ -59,9 +59,12 @@ workflow PEAK_ANNOTATION_AND_DIFF {
                 [ meta, peaks_bed, combined_tds ]
             }
 
+        def homer_dir_path = file(params.homer_dir, checkIfExists: true)
+
         HOMER_ANNOTATEPEAKS(
             ch_annotate_input,
-            params.genome_name
+            params.genome_name,
+            homer_dir_path
         )
         ch_annotated_peaks = HOMER_ANNOTATEPEAKS.out.txt
     }
@@ -107,9 +110,12 @@ workflow PEAK_ANNOTATION_AND_DIFF {
                 ]
             }
 
+        def homer_dir_path = file(params.homer_dir, checkIfExists: true)
+
         HOMER_GETDIFFERENTIALPEAKS(
             ch_diff_input,
-            params.genome_name
+            params.genome_name,
+            homer_dir_path
         )
         ch_diff_peaks = HOMER_GETDIFFERENTIALPEAKS.out.txt
     }

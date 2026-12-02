@@ -18,6 +18,7 @@ process PLOT_DIFFERENTIAL_VOLCANO_MA {
 
     input:
     tuple val(meta), path(diff_peaks_txt)
+    path samplesheet
 
     output:
     tuple val(meta), path("${prefix}_volcano_ma.svg"),             emit: svg
@@ -36,6 +37,7 @@ process PLOT_DIFFERENTIAL_VOLCANO_MA {
     """
     plot_differential_volcano_ma.py \\
         --diff-file ${diff_peaks_txt} \\
+        --samplesheet ${samplesheet} \\
         --contrast-id ${prefix} \\
         --treatment ${treatment} \\
         --background ${background} \\

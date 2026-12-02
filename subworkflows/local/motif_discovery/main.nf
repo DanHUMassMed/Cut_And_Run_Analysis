@@ -20,9 +20,12 @@ workflow MOTIF_DISCOVERY {
     //
     def ch_homer_motifs = channel.empty()
     if (params.run_homer_findmotifs) {
+        def homer_dir_path = file(params.homer_dir, checkIfExists: true)
+
         HOMER_FINDMOTIFSGENOME(
             ch_master_peaks,
-            params.genome_name
+            params.genome_name,
+            homer_dir_path
         )
         ch_homer_motifs = HOMER_FINDMOTIFSGENOME.out.motifs_dir
     }

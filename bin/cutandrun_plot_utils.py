@@ -341,13 +341,78 @@ def extract_sample_id_from_tag_header(column_header: str) -> str:
     return token
 
 
+def _build_homer_header_index(headers: Sequence[str]) -> dict[str, int]:
+    """Map canonical lowercase HOMER column names to their 0-based column index."""
+    index: dict[str, int] = {}
+    for idx, raw in enumerate(headers):
+        norm = raw.strip().lower()
+        if idx == 0 and (norm.startswith("peakid") or norm.startswith("#peakid") or norm.startswith("#cmd=")):
+            index["peak_id"] = idx
+            continue
+        if norm == "chr":
+            index["chr"] = idx
+        elif norm == "start":
+            index["start"] = idx
+        elif norm == "end":
+            index["end"] = idx
+        elif norm == "strand":
+            index["strand"] = idx
+        elif norm == "annotation":
+            index["annotation"] = idx
+        elif norm == "distance to tss":
+            index["distance_to_tss"] = idx
+        elif norm == "gene name":
+            index["gene_name"] = idx
+        elif norm == "gene description":
+            index["gene_description"] = idx
+        elif norm == "gene type":
+            index["gene_type"] = idx
+    return index
+
+
+def _find_homer_diff_stat_columns(headers: Sequence[str]) -> tuple[int, int, int]:
+    """Locate (log2_fc_idx, p_val_idx, fdr_idx) by header name in a HOMER differential table."""
+    log2_fc_idx: int | None = None
+    p_val_idx: int | None = None
+    fdr_idx: int | None = None
+
+    for idx, raw in enumerate(headers):
+        norm = raw.strip().lower()
+        if "log2 fold change" in norm or norm == "log2fc":
+            log2_fc_idx = idx
+        elif "adj. p-value" in norm or "adj p-value" in norm or "padj" in norm or norm == "fdr":
+            fdr_idx = idx
+        elif norm.endswith("p-value") or norm == "pvalue":
+            p_val_idx = idx
+
+    missing = []
+    if log2_fc_idx is None:
+        missing.append("Log2 Fold Change")
+    if p_val_idx is None:
+        missing.append("p-value")
+    if fdr_idx is None:
+        missing.append("adj. p-value")
+    if missing:
+        raise ValueError(
+            f"HOMER differential table is missing required statistical header column(s): {', '.join(missing)}. "
+            f"Headers found: {list(headers)}"
+        )
+
+    return log2_fc_idx, p_val_idx, fdr_idx
+
+
+def _field(fields: Sequence[str], idx: int | None, default: str = "") -> str:
+    if idx is None or idx >= len(fields):
+        return default
+    return fields[idx]
+
+
 def parse_homer_annotated_table(
     table_path: Path,
     samplesheet_map: dict[str, SampleMetadata],
     target_override: str | None = None,
 ) -> HomerAnnotatedTable:
-    """Parse a HOMER annotatePeaks.pl output table into a structured HomerAnnotatedTable."""
-    standard_col_count = 19
+    """Parse a HOMER annotatePeaks.pl output table by header name into a HomerAnnotatedTable."""
     target_name = target_override or re.sub(r"_annotated_peaks\.txt$", "", table_path.name)
 
     with table_path.open("r", encoding="utf-8") as handle:
@@ -368,13 +433,33 @@ def parse_homer_annotated_table(
             )
 
         headers = header_line.split("\t")
+        col = _build_homer_header_index(headers)
+        for req_key in ("chr", "start", "end"):
+            if req_key not in col:
+                raise ValueError(
+                    f"HOMER annotated table '{table_path.name}' is missing required '{req_key}' column. "
+                    f"Headers found: {headers}"
+                )
+
+        peak_id_idx = col.get("peak_id", 0)
+        chr_idx = col["chr"]
+        start_idx = col["start"]
+        end_idx = col["end"]
+        strand_idx = col.get("strand")
+        ann_idx = col.get("annotation")
+        dist_idx = col.get("distance_to_tss")
+        gene_idx = col.get("gene_name")
+        desc_idx = col.get("gene_description")
+        type_idx = col.get("gene_type")
+
         tag_col_indices: list[int] = []
         sample_ids: list[str] = []
         sample_names: list[str] = []
         sample_conditions: list[str] = []
 
-        for idx in range(standard_col_count, len(headers)):
-            col_name = headers[idx]
+        for idx, col_name in enumerate(headers):
+            if "tag count" not in col_name.lower():
+                continue
             sid = extract_sample_id_from_tag_header(col_name)
             tag_col_indices.append(idx)
             sample_ids.append(sid)
@@ -387,30 +472,33 @@ def parse_homer_annotated_table(
             sample_names.append(meta.sample_name)
             sample_conditions.append(meta.condition)
 
+        min_required_idx = max(chr_idx, start_idx, end_idx)
         rows: list[HomerAnnotatedPeakRow] = []
         for line in handle:
             if not line.strip() or line.startswith("#"):
                 continue
             fields = line.rstrip("\r\n").split("\t")
-            if len(fields) < standard_col_count:
+            if len(fields) <= min_required_idx:
                 continue
             try:
-                start = int(fields[2])
-                end = int(fields[3])
+                start = int(fields[start_idx])
+                end = int(fields[end_idx])
             except ValueError:
                 continue
 
             dist_tss: int | None = None
-            try:
-                dist_tss = int(float(fields[9]))
-            except (ValueError, IndexError):
-                dist_tss = None
+            raw_dist = _field(fields, dist_idx)
+            if raw_dist:
+                try:
+                    dist_tss = int(float(raw_dist))
+                except ValueError:
+                    dist_tss = None
 
-            raw_ann = fields[7] if len(fields) > 7 else "NA"
+            raw_ann = _field(fields, ann_idx, "NA") or "NA"
             ann_cat = normalize_homer_annotation(raw_ann)
-            gene_name = fields[15].strip() if len(fields) > 15 else ""
-            gene_desc = fields[17].strip() if len(fields) > 17 else ""
-            gene_type = fields[18].strip() if len(fields) > 18 else ""
+            gene_name = _field(fields, gene_idx).strip()
+            gene_desc = _field(fields, desc_idx).strip()
+            gene_type = _field(fields, type_idx).strip()
 
             tag_vals: list[float] = []
             for col_idx in tag_col_indices:
@@ -424,11 +512,11 @@ def parse_homer_annotated_table(
 
             rows.append(
                 HomerAnnotatedPeakRow(
-                    peak_id=fields[0],
-                    chrom=fields[1],
+                    peak_id=_field(fields, peak_id_idx),
+                    chrom=fields[chr_idx],
                     start=start,
                     end=end,
-                    strand=fields[4],
+                    strand=_field(fields, strand_idx, "+"),
                     annotation_raw=raw_ann,
                     annotation_category=ann_cat,
                     distance_to_tss=dist_tss,
@@ -448,8 +536,13 @@ def parse_homer_annotated_table(
     )
 
 
-def parse_homer_differential_table(diff_path: Path) -> list[DifferentialPeakRow]:
-    """Parse HOMER getDifferentialPeaksReplicates.pl -all output table."""
+def parse_homer_differential_table(
+    diff_path: Path,
+    samplesheet_map: dict[str, SampleMetadata] | None = None,
+    treatment: str | None = None,
+    background: str | None = None,
+) -> list[DifferentialPeakRow]:
+    """Parse HOMER getDifferentialPeaksReplicates.pl -all output table by header name."""
     rows: list[DifferentialPeakRow] = []
     with diff_path.open("r", encoding="utf-8") as handle:
         header_fields: list[str] = []
@@ -457,7 +550,7 @@ def parse_homer_differential_table(diff_path: Path) -> list[DifferentialPeakRow]
             stripped = line.rstrip("\r\n")
             if not stripped:
                 continue
-            if stripped.startswith("#cmd=") or stripped.startswith("PeakID"):
+            if stripped.startswith("#cmd=") or stripped.startswith("PeakID") or stripped.startswith("#PeakID"):
                 header_fields = stripped.split("\t")
                 break
             if stripped.startswith("#"):
@@ -468,56 +561,102 @@ def parse_homer_differential_table(diff_path: Path) -> list[DifferentialPeakRow]
         if not header_fields:
             return rows
 
+        col = _build_homer_header_index(header_fields)
+        for req_key in ("chr", "start", "end"):
+            if req_key not in col:
+                raise ValueError(
+                    f"HOMER differential table '{diff_path.name}' is missing required '{req_key}' column. "
+                    f"Headers found: {header_fields}"
+                )
+
+        log2_fc_idx, p_val_idx, fdr_idx = _find_homer_diff_stat_columns(header_fields)
+
+        peak_id_idx = col.get("peak_id", 0)
+        chr_idx = col["chr"]
+        start_idx = col["start"]
+        end_idx = col["end"]
+        ann_idx = col.get("annotation")
+        dist_idx = col.get("distance_to_tss")
+        gene_idx = col.get("gene_name")
+        desc_idx = col.get("gene_description")
+
+        # Identify tag-count columns by header name and group by samplesheet condition when available
+        all_tag_col_indices = [
+            idx for idx, h in enumerate(header_fields) if "tag count" in h.lower()
+        ]
+        bg_col_indices: list[int] = []
+        treat_col_indices: list[int] = []
+
+        if samplesheet_map and (treatment or background):
+            for idx in all_tag_col_indices:
+                sid = extract_sample_id_from_tag_header(header_fields[idx])
+                meta = samplesheet_map.get(sid)
+                if meta is None:
+                    continue
+                if treatment and meta.condition == treatment:
+                    treat_col_indices.append(idx)
+                elif background and meta.condition == background:
+                    bg_col_indices.append(idx)
+
+        # Fallback only if caller did not supply samplesheet/condition labels
+        if not bg_col_indices and not treat_col_indices and len(all_tag_col_indices) >= 2:
+            half = len(all_tag_col_indices) // 2
+            bg_col_indices = all_tag_col_indices[:half]
+            treat_col_indices = all_tag_col_indices[half:]
+
+        min_required_idx = max(chr_idx, start_idx, end_idx, log2_fc_idx, p_val_idx, fdr_idx)
+
         for line in handle:
             stripped = line.rstrip("\r\n")
             if not stripped or stripped.startswith("#"):
                 continue
             fields = stripped.split("\t")
-            if len(fields) < 22:
+            if len(fields) <= min_required_idx:
                 continue
             try:
-                start = int(fields[2])
-                end = int(fields[3])
+                start = int(fields[start_idx])
+                end = int(fields[end_idx])
+                log2_fc = float(fields[log2_fc_idx])
+                p_val = float(fields[p_val_idx])
+                fdr_val = float(fields[fdr_idx])
             except ValueError:
                 continue
 
             dist_tss: int | None = None
-            try:
-                dist_tss = int(float(fields[9]))
-            except ValueError:
-                dist_tss = None
-
-            raw_ann = fields[7]
-            ann_cat = normalize_homer_annotation(raw_ann)
-            gene_name = fields[15].strip() if len(fields) > 15 else ""
-            gene_desc = fields[17].strip() if len(fields) > 17 else ""
-
-            # Last 3 columns are always Log2 Fold Change, p-value, adj. p-value
-            # Preceding columns (index 19 .. len-4) are background and treatment tag counts
-            try:
-                log2_fc = float(fields[-3])
-                p_val = float(fields[-2])
-                fdr_val = float(fields[-1])
-            except ValueError:
-                continue
-
-            tag_cols = fields[19:-3]
-            bg_val = 0.0
-            treat_val = 0.0
-            if len(tag_cols) >= 2:
-                half = len(tag_cols) // 2
+            raw_dist = _field(fields, dist_idx)
+            if raw_dist:
                 try:
-                    bg_vals = [float(x) for x in tag_cols[:half]]
-                    treat_vals = [float(x) for x in tag_cols[half:]]
-                    bg_val = sum(bg_vals) / max(len(bg_vals), 1)
-                    treat_val = sum(treat_vals) / max(len(treat_vals), 1)
+                    dist_tss = int(float(raw_dist))
                 except ValueError:
-                    bg_val, treat_val = 0.0, 0.0
+                    dist_tss = None
+
+            raw_ann = _field(fields, ann_idx, "NA") or "NA"
+            ann_cat = normalize_homer_annotation(raw_ann)
+            gene_name = _field(fields, gene_idx).strip()
+            gene_desc = _field(fields, desc_idx).strip()
+
+            bg_vals: list[float] = []
+            for idx in bg_col_indices:
+                if idx < len(fields):
+                    try:
+                        bg_vals.append(float(fields[idx]))
+                    except ValueError:
+                        continue
+            treat_vals: list[float] = []
+            for idx in treat_col_indices:
+                if idx < len(fields):
+                    try:
+                        treat_vals.append(float(fields[idx]))
+                    except ValueError:
+                        continue
+
+            bg_val = sum(bg_vals) / len(bg_vals) if bg_vals else 0.0
+            treat_val = sum(treat_vals) / len(treat_vals) if treat_vals else 0.0
 
             rows.append(
                 DifferentialPeakRow(
-                    peak_id=fields[0],
-                    chrom=fields[1],
+                    peak_id=_field(fields, peak_id_idx),
+                    chrom=fields[chr_idx],
                     start=start,
                     end=end,
                     annotation_category=ann_cat,

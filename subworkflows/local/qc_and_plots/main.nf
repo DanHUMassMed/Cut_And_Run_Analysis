@@ -138,7 +138,8 @@ workflow QC_AND_PLOTS {
 
         // Plot 5: Volcano & MA Plots for Condition Comparisons
         PLOT_DIFFERENTIAL_VOLCANO_MA(
-            ch_diff_peaks
+            ch_diff_peaks,
+            samplesheet_file
         )
         ch_volcano_ma_svg = PLOT_DIFFERENTIAL_VOLCANO_MA.out.svg
 
