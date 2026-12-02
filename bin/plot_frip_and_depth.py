@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
@@ -33,8 +34,11 @@ from cutandrun_plot_utils import (
 
 try:
     import pysam
-except ImportError:  # pragma: no cover - pysam is bundled in deeptools container
-    pysam = None  # type: ignore[assignment]
+except ImportError as exc:
+    sys.exit(
+        f"ERROR: Required dependency 'pysam' could not be imported ({exc}). "
+        "Install pysam or run inside the configured deepTools/pysam container."
+    )
 
 
 # =============================================================================
@@ -353,7 +357,7 @@ def _is_primary_mapped(read: "pysam.AlignedSegment") -> bool:
 
 def count_bam_mapped_and_chrm(bam_path: Path) -> tuple[int, float | None]:
     """Count total primary mapped reads and chrM (%) from an indexed BAM via pysam."""
-    if pysam is None or not bam_path.exists():
+    if not bam_path.exists():
         return 0, None
     with pysam.AlignmentFile(str(bam_path), "rb") as bam:
         total_primary = bam.count(until_eof=True, read_callback=_is_primary_mapped)
@@ -373,7 +377,7 @@ def count_reads_in_merged_peaks(
     merged_intervals: dict[str, list[tuple[int, int]]],
 ) -> int:
     """Count primary mapped reads overlapping merged non-overlapping peak intervals (no double counting)."""
-    if pysam is None or not bam_path.exists() or not merged_intervals:
+    if not bam_path.exists() or not merged_intervals:
         return 0
     reads_in_peaks = 0
     with pysam.AlignmentFile(str(bam_path), "rb") as bam:
