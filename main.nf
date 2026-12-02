@@ -33,6 +33,7 @@ workflow {
     def any_step_enabled = [
         params.run_macs2_callpeak,
         params.run_homer_findpeaks,
+        params.run_filter_peaks,
         params.run_merge_replicate_peaks,
         params.run_merge_master_peaks,
         params.run_homer_annotatepeaks,
@@ -81,6 +82,7 @@ workflow {
      Active Step Toggles:
        macs2_callpeak           : ${params.run_macs2_callpeak}
        homer_findpeaks          : ${params.run_homer_findpeaks}
+       filter_peaks             : ${params.run_filter_peaks} (filter_chrm=${params.filter_chrm}, blacklist=${params.blacklist_bed ?: 'none'})
        merge_replicate_peaks    : ${params.run_merge_replicate_peaks}
        merge_master_peaks       : ${params.run_merge_master_peaks}
        homer_annotatepeaks      : ${params.run_homer_annotatepeaks}
@@ -178,6 +180,7 @@ workflow {
             input_sample_peaks_glob,
             sheet_ctx,
             [
+                '_filtered_peaks.bed',
                 '_macs2_merge_ready_peaks.bed',
                 '_homer_merge_ready_peaks.bed',
                 '_merge_ready_peaks.bed',

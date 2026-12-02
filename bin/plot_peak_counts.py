@@ -109,6 +109,7 @@ def collect_peak_records(
             valid_targets.add(meta.target)
 
     sample_suffixes = [
+        "_filtered_peaks.bed",
         "_macs2_merge_ready_peaks.bed",
         "_homer_merge_ready_peaks.bed",
         "_merge_ready_peaks.bed",

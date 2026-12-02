@@ -8,6 +8,7 @@
 
 include { MACS2_CALLPEAK            } from '../../../modules/local/macs2/callpeak/main'
 include { HOMER_FINDPEAKS           } from '../../../modules/local/homer/findpeaks/main'
+include { BEDTOOLS_FILTER_PEAKS     } from '../../../modules/local/bedtools/filter_peaks/main'
 include { BEDTOOLS_MERGE_REPLICATES } from '../../../modules/local/bedtools/merge_replicates/main'
 include { BEDTOOLS_MERGE_MASTER     } from '../../../modules/local/bedtools/merge_master/main'
 include { isControlTarget           } from '../../../lib/utils'
@@ -124,6 +125,23 @@ workflow PEAK_CALLING {
     }
 
     //
+    // Step c (3): Optional chrM + blacklist filtering before replicate/master merging
+    //
+    def ch_filter_stats = channel.empty()
+    if (params.run_filter_peaks) {
+        def ch_blacklist = params.blacklist_bed
+            ? file(params.blacklist_bed, checkIfExists: true)
+            : []
+        BEDTOOLS_FILTER_PEAKS(
+            ch_active_sample_peaks,
+            ch_blacklist,
+            params.filter_chrm
+        )
+        ch_active_sample_peaks = BEDTOOLS_FILTER_PEAKS.out.bed
+        ch_filter_stats        = BEDTOOLS_FILTER_PEAKS.out.stats
+    }
+
+    //
     // Step d (1): Merging replicate peak files per condition using bedtools
     //
     def ch_replicated_peaks = ch_existing_replicated_peaks
@@ -177,6 +195,7 @@ workflow PEAK_CALLING {
     macs2_peaks           = ch_macs2_peaks
     homer_peaks           = ch_homer_peaks
     active_sample_peaks   = ch_active_sample_peaks
+    filter_stats          = ch_filter_stats
     replicated_peaks      = ch_replicated_peaks
     replicated_peaks_meta = ch_replicated_peaks_meta
     master_peaks          = ch_master_peaks

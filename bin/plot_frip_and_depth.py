@@ -761,6 +761,7 @@ def main() -> None:
 
     sample_peak_by_id: dict[str, Path] = {}
     peak_suffixes = (
+        "_filtered_peaks.bed",
         "_macs2_merge_ready_peaks.bed",
         "_homer_merge_ready_peaks.bed",
         "_merge_ready_peaks.bed",
