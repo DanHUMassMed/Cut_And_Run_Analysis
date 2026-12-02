@@ -48,7 +48,7 @@ workflow {
     }
 
     // Derive default upstream input globs lazily so experiment.config overrides are never clobbered
-    def input_bam_glob              = params.input_bam              ?: "${params.input_dir}/08_deeptools/bam_index/*.bam"
+    def input_bam_glob              = params.input_bam              ?: "${params.input_dir}/05_mapq_filter/*_mapqfilter.bam"
     def input_tagdirs_glob          = params.input_tagdirs          ?: "${params.input_dir}/07_homer/tag_dir/*"
     def input_bigwig_glob           = params.input_bigwig           ?: "${params.input_dir}/${params.active_bigwig_dir}/*.bw"
     def input_trimmomatic_logs_glob = params.input_trimmomatic_logs ?: "${params.input_dir}/01_trim/*_trimmomatic.log"
@@ -114,7 +114,7 @@ workflow {
     def ch_bam_bai = resolveInputFiles(
         input_bam_glob,
         sheet_ctx,
-        ['.bam'],
+        ['_mapqfilter.bam'],
         [
             skipEmpty           : true,
             label               : 'BAM file',

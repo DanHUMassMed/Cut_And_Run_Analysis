@@ -8,7 +8,7 @@ This guide covers how to configure, preview, and execute the CUT&RUN downstream 
 
 1. **Nextflow (`>=25.10.4`):** Installed and available on your `PATH`.
 2. **Container Engine (Docker Recommended):** Docker Desktop (or Singularity/Apptainer/Conda via Nextflow `-profile`) must be running. The pipeline automatically mounts both the project repository and your `params.input_dir` into the containers.
-3. **Dropbox Offline Availability:** If reading input files from a Dropbox folder (e.g., `<dropbox_dir>/Bioinformatics_parent/cut_run103026A`), ensure the required input subfolders (`06_index_bam/`, `07_homer/`, `08_bigwig/`) are set to **"Make available offline"** in Finder. The pipeline automatically warns and skips any `0B` online-only placeholder files.
+3. **Dropbox Offline Availability:** If reading input files from a Dropbox folder (e.g., `<dropbox_dir>/Bioinformatics_parent/cut_run103026B`), ensure the required input subfolders staged by `Cut_And_Run_Nextflow/docs/Example_Run/stage_dropbox.sh` (`05_mapq_filter/`, `07_homer/`, `08_deeptools/bw/`, plus optional QC folders `01_trim/`, `03_align/`, `04_dedup/`, `06_bam_stats/`) are set to **"Make available offline"** in Finder. The pipeline automatically warns and skips any `0B` online-only placeholder files.
 
 ---
 
@@ -35,7 +35,7 @@ Cut_And_Run_Analysis/
 
 ## 3. Configuring Sample Metadata (`samplesheet.csv`)
 
-Edit [`Analysis_Run/config/samplesheet.csv`](../Analysis_Run/config/samplesheet.csv) to map each `sample_id` (matching the prefix before `_PicardDedup_mapqfilt.sam`, `.bw`, or `.ucsc.bedGraph.gz`) to its biological `sample_name`, `condition`, `target` (histone mark or TF), `replicate`, and optional `control_id` (IgG):
+Edit `config/samplesheet.csv` to map each `sample_id` (matching the prefix before `_mapqfilter.bam`, `07_homer/tag_dir/<sample_id>/`, and `.bw`) to its biological `sample_name`, `condition`, `target` (histone mark or TF), `replicate`, and optional `control_id` (IgG):
 
 ```csv
 sample_id,sample_name,condition,target,replicate,control_id
@@ -53,114 +53,23 @@ L9254-0001-0006_S68_L008,EV_INT_MC_H3K4me3,EV_INT_MC_H3K4me3,H3K4me3,1,L9254-000
 
 ---
 
-## 4. Phase 2 Steps: Core Preparation & Genome Browser Tracks
+## 4. Upstream Staged Inputs (`Cut_And_Run_Nextflow` → Dropbox)
 
-Each step in Phase 2 is controlled by boolean toggles (`true` / `false`) in [`Analysis_Run/config/experiment.config`](../Analysis_Run/config/experiment.config). When a step's toggle is set to `false`, downstream steps automatically fall back to pre-existing files defined by the `input_*` globs.
+Upstream preprocessing (Trimmomatic, Bowtie2, Picard MarkDuplicates, samtools MAPQ filtering & indexing, samtools BAM stats, HOMER tag directories/UCSC BigWigs, and deepTools BigWigs) runs in `Cut_And_Run_Nextflow` and is staged to Dropbox via `stage_dropbox.sh`.
 
-```mermaid
-flowchart LR
-    SAM["05_mapq_filter/*_PicardDedup_mapqfilt.sam"] --> FRAG{"run_fragment_filter_120bp?"}
-    FRAG -- "true" --> SAM120["SAMTOOLS_FILTER_FRAGS\n(05_mapq_filter_120bp/*.sam)"]
-    FRAG -- "false" --> ACTIVE_SAM["Active SAM Channel"]
-    SAM120 --> ACTIVE_SAM
+By default, `main.nf` resolves inputs lazily from `params.input_dir`:
 
-    ACTIVE_SAM --> TAG_TOGGLE{"run_homer_maketagdirectory?"}
-    TAG_TOGGLE -- "true" --> TAG["HOMER_MAKETAGDIRECTORY\n(07_homer/tag_dir/<id>/)"]
-    TAG_TOGGLE -- "false" --> TAG_EXIST["Existing input_tagdirs\n(07_homer/tag_dir/*)"]
+| Upstream Directory | Expected Pattern | Used By |
+| :--- | :--- | :--- |
+| `05_mapq_filter/` | `*_mapqfilter.bam` (+ `.bam.bai`) | `MACS2_CALLPEAK`, `DEEPTOOLS_PLOTFINGERPRINT`, `PLOT_FRIP_AND_DEPTH` |
+| `07_homer/tag_dir/` | `<sample_id>/` | `HOMER_FINDPEAKS`, `HOMER_ANNOTATEPEAKS`, `HOMER_GETDIFFERENTIALPEAKS`, `PLOT_FRIP_AND_DEPTH` |
+| `08_deeptools/bw/` *(or `07_homer/ucsc_bw/`)* | `${params.active_bigwig_dir}/*.bw` | `DEEPTOOLS_METAPEAK`, `DEEPTOOLS_GENE_METAPLOT`, `DEEPTOOLS_BIGWIG_QC` |
+| `01_trim/` *(optional QC)* | `*_trimmomatic.log` | `PLOT_FRIP_AND_DEPTH` |
+| `03_align/` *(optional QC)* | `*_bowtie2.log` | `PLOT_FRIP_AND_DEPTH` |
+| `04_dedup/` *(optional QC)* | `*_dup.txt` | `PLOT_FRIP_AND_DEPTH` |
+| `06_bam_stats/` *(optional QC)* | `*.flagstat`, `*.idxstats`, `*.stats` | `PLOT_FRIP_AND_DEPTH` |
 
-    TAG --> UCSC_TOGGLE{"run_homer_makeucscfile?"}
-    TAG_EXIST --> UCSC_TOGGLE
-    UCSC_TOGGLE -- "true" --> UCSC["HOMER_MAKEUCSCFILE\n(07_homer/UCSC/<id>.ucsc.bedGraph.gz)"]
-
-    ACTIVE_SAM --> BAM_TOGGLE{"run_sam_to_bam?"}
-    BAM_TOGGLE -- "true" --> BAM["SAMTOOLS_VIEW_INDEX\n(06_index_bam/*.bam + *.bam.bai)"]
-    BAM_TOGGLE -- "false" --> BAM_EXIST["Existing input_bam\n(06_index_bam/*.bam)"]
-
-    BAM --> BW_TOGGLE{"run_deeptools_bamcoverage?"}
-    BAM_EXIST --> BW_TOGGLE
-    BW_TOGGLE -- "true" --> BW["DEEPTOOLS_BAMCOVERAGE\n(08_bigwig/deepTools/*.bw)"]
-```
-
----
-
-### Pre-Step (Optional): Filtering for Fragments $\le 120\text{ bp}$ (TFs Only)
-- **Module:** `SAMTOOLS_FILTER_FRAGS` (`modules/local/samtools_filter_frags/main.nf`)
-- **Purpose:** Filters deduplicated, MAPQ-filtered SAM files to retain only paired-end fragments with insert length $\le 120\text{ bp}$ (`$9 <= 120 && $9 >= 1 || $9 >= -120 && $9 <= -1`) while preserving the SAM header. Recommended for narrow transcription factor (TF) CUT&RUN datasets.
-- **Configuration in `experiment.config`:**
-  ```groovy
-  run_fragment_filter_120bp = true   // Set to false for histone marks or unfiltered reads
-  input_sam                 = "${params.input_dir}/05_mapq_filter/*_PicardDedup_mapqfilt.sam"
-  ```
-- **Underlying Command:**
-  ```bash
-  samtools view -h <sample>.sam | \
-      awk '/^@/ || ($9 <= 120 && $9 >= 1) || ($9 >= -120 && $9 <= -1)' > <sample>_1_120.sam
-  ```
-- **Published Output:** `Analysis_Run/results/<experiment>/05_mapq_filter_120bp/<sample_id>_1_120.sam`
-
----
-
-### Step `a`: Making a HOMER Tag Directory
-- **Module:** `HOMER_MAKETAGDIRECTORY` (`modules/local/homer_maketagdirectory/main.nf`)
-- **Purpose:** Creates a HOMER tag directory for each sample from the active SAM alignment channel (either the raw `05_mapq_filter/*.sam` or the $\le 120\text{ bp}$ filtered SAM if `run_fragment_filter_120bp = true`). Required for HOMER browser track generation, HOMER peak calling, peak annotation, and differential peak analysis.
-- **Configuration in `experiment.config`:**
-  ```groovy
-  input_tagdirs              = "${params.input_dir}/07_homer/tag_dir/*"
-  ```
-- **Underlying Command:**
-  ```bash
-  makeTagDirectory tag_dir/<sample_id>/ <sample>.sam
-  ```
-- **Published Output:** `07_homer/tag_dir/<sample_id>/`
-
----
-
-### Step `b` (Part 1): Making UCSC `bedGraph` Browser Tracks with HOMER
-- **Module:** `HOMER_MAKEUCSCfile` (`modules/local/homer_makeucscfile/main.nf`)
-- **Purpose:** Generates gzipped UCSC `bedGraph` tracks from each sample's HOMER tag directory.
-- **Configuration in `experiment.config`:**
-  ```groovy
-  input_ucsc_bedgraph    = "${params.input_dir}/07_homer/UCSC/*.ucsc.bedGraph.gz"
-  ```
-- **Underlying Command:**
-  ```bash
-  makeUCSCfile tag_dir/<sample_id>/ -o UCSC/<sample_id>.ucsc.bedGraph
-  ```
-- **Published Output:** `07_homer/UCSC/<sample_id>.ucsc.bedGraph.gz`
-
----
-
-### Step `b` (Part 2): Converting SAM to Indexed BAM with `samtools`
-- **Module:** `SAMTOOLS_VIEW_INDEX` (`modules/local/samtools_view_index/main.nf`)
-- **Purpose:** Converts the coordinate-sorted SAM file into binary `.bam` format and creates its `.bam.bai` index. Required for `deepTools bamCoverage` and `MACS2 callpeak`.
-- **Configuration in `experiment.config`:**
-  ```groovy
-  input_bam      = "${params.input_dir}/06_index_bam/*.bam"
-  ```
-- **Underlying Command:**
-  ```bash
-  samtools view -@ <cpus> -bh <sample>.sam > <sample_id>.bam
-  samtools index -@ <cpus> <sample_id>.bam
-  ```
-- **Published Output:**
-  - `06_index_bam/<sample_id>.bam`
-  - `06_index_bam/<sample_id>.bam.bai`
-
----
-
-### Step `b` (Part 3): Making `bigWig` Browser Tracks with `deepTools` & UCSC
-- **Module:** `DEEPTOOLS_BAMCOVERAGE` (`modules/local/deeptools_bamcoverage/main.nf`)
-- **Purpose:** Generates normalized `.bw` (`bigWig`) coverage tracks from indexed BAM files using `deepTools bamCoverage` (`08_bigwig/deepTools/*.bw`) or from HOMER bedGraphs using `bedGraphToBigWig` (`08_bigwig/UCSC/*.bw`).
-- **Configuration in `experiment.config`:**
-  ```groovy
-  bigwig_source             = "deepTools" // 'deepTools' (RPKM) or 'UCSC' (bedGraphToBigWig)
-  input_bigwig              = "${params.input_dir}/08_bigwig/${params.bigwig_source}/*.bw"
-  ```
-- **Underlying Command:**
-  ```bash
-  bamCoverage -b <sample_id>.bam --normalizeUsing RPKM -p <cpus> -o <sample_id>.bw
-  ```
-- **Published Output:** `08_bigwig/deepTools/<sample_id>.bw` and `08_bigwig/UCSC/<sample_id>.bw`
+Select which BigWig track directory to use by setting `active_bigwig_dir` in `config/experiment.config` (`"08_deeptools/bw"` or `"07_homer/ucsc_bw"`). Any individual input glob can also be overridden via `params.input_bam`, `params.input_tagdirs`, `params.input_bigwig`, etc.
 
 ---
 
@@ -170,7 +79,7 @@ Phase 3 implements Steps `c` and `d` from [`docs/Downstream_analysis_steps.md`](
 
 ```mermaid
 flowchart LR
-    BAM["06_index_bam/*.bam + .bai"] --> MACS2_TOGGLE{"run_macs2_callpeak?"}
+    BAM["05_mapq_filter/*_mapqfilter.bam + .bai"] --> MACS2_TOGGLE{"run_macs2_callpeak?"}
     MACS2_TOGGLE -- "true" --> MACS2["MACS2_CALLPEAK\n(09_peaks/macs2/*_peaks.narrowPeak)"]
 
     TAG["07_homer/tag_dir/*/"] --> HOMER_TOGGLE{"run_homer_findpeaks?"}
@@ -293,7 +202,7 @@ flowchart LR
     DIFF_TOGGLE -- "true" --> DIFF["HOMER_GETDIFFERENTIALPEAKS\n(12_differential_peaks/<contrast_id>_differential_peaks.txt)"]
 
     MASTER --> META_TOGGLE{"run_deeptools_metapeak?"}
-    BW["08_bigwig/<bigwig_source>/*.bw"] --> META_TOGGLE
+    BW["${active_bigwig_dir}/*.bw"] --> META_TOGGLE
     META_TOGGLE -- "true" --> METAPEAK["DEEPTOOLS_METAPEAK\n(13_metapeak_plots/<target>_metapeak_heatmap.pdf)"]
 
     MASTER --> MOTIF_H_TOGGLE{"run_homer_findmotifs?"}
@@ -356,7 +265,7 @@ flowchart LR
 
 ### Step `g`: Making Metapeak / Tornado Plots (`deepTools`)
 - **Module:** [`DEEPTOOLS_METAPEAK`](../nf-cutandrun/modules/local/deeptools/metapeak/main.nf)
-- **Purpose:** Computes signal matrices (`computeMatrix reference-point`) centered on `<target>_master_peaks.bed` across all BigWig tracks for that target (`08_bigwig/${params.bigwig_source}/*.bw`) and renders tornado heatmaps (`plotHeatmap`).
+- **Purpose:** Computes signal matrices (`computeMatrix reference-point`) centered on `<target>_master_peaks.bed` across all BigWig tracks for that target (`${params.active_bigwig_dir}/*.bw`, e.g., `08_deeptools/bw/*.bw` or `07_homer/ucsc_bw/*.bw`) and renders tornado heatmaps (`plotHeatmap`).
 - **Configuration in `experiment.config`:**
   ```groovy
   run_deeptools_metapeak   = true
@@ -483,13 +392,15 @@ From `Analysis_Run/`:
 
 ## 8. Common Recipes
 
-### Recipe 1: Standard Downstream Analysis from Dropbox Inputs (Default for `cut_run103026A`)
-Since `06_index_bam/`, `07_homer/tag_dir/`, and `08_bigwig/{deepTools,UCSC}/` already exist in Dropbox for `cut_run103026A`, the default `experiment.config` reads those inputs directly for peak calling, annotation, and metapeak plotting:
+### Recipe 1: Standard Downstream Analysis from Dropbox Inputs
+When `05_mapq_filter/`, `07_homer/`, and `08_deeptools/bw/` have been staged by `Cut_And_Run_Nextflow/docs/Example_Run/stage_dropbox.sh`, `main.nf` automatically resolves them from `params.input_dir`:
 ```groovy
-bigwig_source             = "deepTools"
-input_bam                 = "${params.input_dir}/06_index_bam/*.bam"
-input_tagdirs             = "${params.input_dir}/07_homer/tag_dir/*"
-input_bigwig              = "${params.input_dir}/08_bigwig/${params.bigwig_source}/*.bw"
+input_dir                 = "/path/to/Dropbox/Bioinformatics_parent/cut_run103026B"
+active_bigwig_dir         = "08_deeptools/bw"   // or "07_homer/ucsc_bw"
+// Defaults resolved automatically by main.nf:
+//   input_bam     = "${params.input_dir}/05_mapq_filter/*_mapqfilter.bam"
+//   input_tagdirs = "${params.input_dir}/07_homer/tag_dir/*"
+//   input_bigwig  = "${params.input_dir}/${params.active_bigwig_dir}/*.bw"
 ```
 
 ### Recipe 2: Re-compute Everything from $\le 120\text{ bp}$ Filtered TF Fragments

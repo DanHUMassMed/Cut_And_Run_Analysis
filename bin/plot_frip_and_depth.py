@@ -714,7 +714,7 @@ def main() -> None:
     # Map staged files by sample_id
     bam_by_id: dict[str, Path] = {}
     for p in args.bams:
-        sid = match_file_to_sample_id(p, sample_ids, (".bam",))
+        sid = match_file_to_sample_id(p, sample_ids, ("_mapqfilter.bam",))
         if sid:
             bam_by_id[sid] = p
 
