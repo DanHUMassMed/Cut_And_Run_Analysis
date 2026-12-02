@@ -26,6 +26,7 @@ process DEEPTOOLS_METAPEAK {
 
 
     script:
+    def matrix_mode = (meta.peak_mode == 'broad') ? 'scale-regions' : 'reference-point'
     def args = task.ext.args ?: ''
     def raw_args2 = task.ext.args2 ?: ''
     def samples_label = (!raw_args2.contains('--samplesLabel') && meta.sample_names)
@@ -34,7 +35,7 @@ process DEEPTOOLS_METAPEAK {
     def args2 = [raw_args2, samples_label].findAll { arg -> arg }.join(' ')
     prefix = task.ext.prefix ?: "${meta.id}"
     """
-    computeMatrix reference-point \\
+    computeMatrix ${matrix_mode} \\
         -S ${bigwigs} \\
         -R ${peaks_bed} \\
         ${args} \\
