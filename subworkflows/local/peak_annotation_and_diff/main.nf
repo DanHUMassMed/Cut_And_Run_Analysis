@@ -23,7 +23,7 @@ workflow PEAK_ANNOTATION_AND_DIFF {
         [ meta.target, meta, bed ]
     }
 
-    def ch_tagdir_split = ch_tagdirs.branch { meta, tagdir ->
+    def ch_tagdir_split = ch_tagdirs.branch { meta, _tagdir ->
         control: isControlTarget(meta)
         target:  true
     }
@@ -49,13 +49,13 @@ workflow PEAK_ANNOTATION_AND_DIFF {
             .join(ch_tagdirs_by_target, by: 0)
             .combine(ch_control_tagdirs_singleton)
             .map { _target, meta, peaks_bed, target_entries, ctrl_wrap ->
-                def target_tds    = target_entries.collect { it.tagdir }
-                def ref_ctrl_ids  = target_entries.collect { it.control_id }.findAll { it } as Set
+                def target_tds    = target_entries.collect { entry -> entry.tagdir }
+                def ref_ctrl_ids  = target_entries.collect { entry -> entry.control_id }.findAll { ctrl_id -> ctrl_id } as Set
                 def all_ctrls     = ctrl_wrap.controls
                 def matched_ctrls = ref_ctrl_ids
-                    ? all_ctrls.findAll { it.id in ref_ctrl_ids }
+                    ? all_ctrls.findAll { ctrl -> ctrl.id in ref_ctrl_ids }
                     : all_ctrls
-                def combined_tds  = target_tds + matched_ctrls.collect { it.tagdir }
+                def combined_tds  = target_tds + matched_ctrls.collect { ctrl -> ctrl.tagdir }
                 [ meta, peaks_bed, combined_tds ]
             }
 

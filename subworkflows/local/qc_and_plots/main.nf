@@ -45,7 +45,7 @@ workflow QC_AND_PLOTS {
     // Split BigWigs into IgG controls vs. targets and group per target with matched IgG controls
     // appended at the end (always emits even when no IgG controls exist).
     //
-    def ch_bigwig_split = ch_bigwig.branch { meta, bw ->
+    def ch_bigwig_split = ch_bigwig.branch { meta, _bw ->
         control: isControlTarget(meta)
         target:  true
     }
@@ -63,16 +63,16 @@ workflow QC_AND_PLOTS {
         .combine(ch_control_bigwigs_singleton)
         .map { target, target_entries, ctrl_wrap ->
             def sorted_targets = target_entries.sort { a, b -> a.bw.name <=> b.bw.name }
-            def ref_ctrl_ids   = sorted_targets.collect { it.control_id }.findAll { it } as Set
+            def ref_ctrl_ids   = sorted_targets.collect { entry -> entry.control_id }.findAll { ctrl_id -> ctrl_id } as Set
             def all_ctrls      = ctrl_wrap.controls
             def matched_ctrls  = ref_ctrl_ids
-                ? all_ctrls.findAll { it.id in ref_ctrl_ids }
+                ? all_ctrls.findAll { ctrl -> ctrl.id in ref_ctrl_ids }
                 : all_ctrls
             def combined       = sorted_targets + matched_ctrls
             [
                 target,
-                combined.collect { it.sample_name },
-                combined.collect { it.bw }
+                combined.collect { entry -> entry.sample_name },
+                combined.collect { entry -> entry.bw }
             ]
         }
 
@@ -153,9 +153,9 @@ workflow QC_AND_PLOTS {
                     a_ctrl <=> b_ctrl ?: a[0].target.toLowerCase() <=> b[0].target.toLowerCase() ?: a[0].sample_name.toLowerCase() <=> b[0].sample_name.toLowerCase()
                 }
                 [
-                    [ id: 'all_samples', sample_names: sorted_entries.collect { it[0].sample_name } ],
-                    sorted_entries.collect { it[1] },
-                    sorted_entries.collect { it[2] }
+                    [ id: 'all_samples', sample_names: sorted_entries.collect { entry -> entry[0].sample_name } ],
+                    sorted_entries.collect { entry -> entry[1] },
+                    sorted_entries.collect { entry -> entry[2] }
                 ]
             }
 
@@ -172,8 +172,8 @@ workflow QC_AND_PLOTS {
                     a_ctrl <=> b_ctrl ?: a[0].target.toLowerCase() <=> b[0].target.toLowerCase() ?: a[0].sample_name.toLowerCase() <=> b[0].sample_name.toLowerCase()
                 }
                 [
-                    [ id: 'all_samples', sample_names: sorted_entries.collect { it[0].sample_name } ],
-                    sorted_entries.collect { it[1] }
+                    [ id: 'all_samples', sample_names: sorted_entries.collect { entry -> entry[0].sample_name } ],
+                    sorted_entries.collect { entry -> entry[1] }
                 ]
             }
 

@@ -25,7 +25,7 @@ workflow PEAK_CALLING {
     //
     // Pair target samples with optional IgG controls (when params.use_igg_control = true)
     //
-    def ch_bam_split = ch_bam_bai.branch { meta, bam, bai ->
+    def ch_bam_split = ch_bam_bai.branch { meta, _bam, _bai ->
         control: isControlTarget(meta)
         target:  true
     }
@@ -54,7 +54,7 @@ workflow PEAK_CALLING {
             .map { meta, bam, bai -> [ meta, bam, bai, [], [] ] }
     }
 
-    def ch_tagdir_split = ch_tagdirs.branch { meta, tagdir ->
+    def ch_tagdir_split = ch_tagdirs.branch { meta, _tagdir ->
         control: isControlTarget(meta)
         target:  true
     }

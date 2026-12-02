@@ -27,8 +27,43 @@ workflow {
 
     main:
     if (!params.experiment || !params.input_dir) {
-        error("params.experiment and params.input_dir do not have defaults and must be set in config/experiment.config.")
+        error("params.experiment and params.input_dir do not have defaults and must be set via -c config/experiment.config.")
     }
+
+    def any_step_enabled = [
+        params.run_macs2_callpeak,
+        params.run_homer_findpeaks,
+        params.run_merge_replicate_peaks,
+        params.run_merge_master_peaks,
+        params.run_homer_annotatepeaks,
+        params.run_homer_diffpeaks,
+        params.run_deeptools_metapeak,
+        params.run_homer_findmotifs,
+        params.run_meme_streme,
+        params.run_summary_plots
+    ].any()
+
+    if (!any_step_enabled) {
+        error("All run_* step toggles are false. Enable at least one step in config/experiment.config or on the command line.")
+    }
+
+    // Derive default upstream input globs lazily so experiment.config overrides are never clobbered
+    def input_bam_glob              = params.input_bam              ?: "${params.input_dir}/08_deeptools/bam_index/*.bam"
+    def input_tagdirs_glob          = params.input_tagdirs          ?: "${params.input_dir}/07_homer/tag_dir/*"
+    def input_bigwig_glob           = params.input_bigwig           ?: "${params.input_dir}/${params.active_bigwig_dir}/*.bw"
+    def input_trimmomatic_logs_glob = params.input_trimmomatic_logs ?: "${params.input_dir}/01_trim/*_trimmomatic.log"
+    def input_bowtie2_logs_glob     = params.input_bowtie2_logs     ?: "${params.input_dir}/03_align/*_bowtie2.log"
+    def input_picard_dup_glob       = params.input_picard_dup       ?: "${params.input_dir}/04_dedup/*_dup.txt"
+    def input_bam_stats_glob        = params.input_bam_stats        ?: "${params.input_dir}/06_bam_stats/*"
+
+    // Never implicitly read from params.outdir (publishDir). Only reuse prior outputs when
+    // params.reuse_from or an explicit params.input_* override is provided.
+    def reuse_root                  = params.reuse_from ? params.reuse_from.toString().replaceAll(/\/+$/, '') : null
+    def input_sample_peaks_glob     = params.input_sample_peaks     ?: (reuse_root ? "${reuse_root}/09_peaks/${params.active_peak_caller}/*_${params.active_peak_caller}_merge_ready_peaks.bed" : null)
+    def input_replicated_peaks_glob = params.input_replicated_peaks ?: (reuse_root ? "${reuse_root}/10_merged_peaks/replicates/*_replicated_peaks.bed" : null)
+    def input_peaks_bed_glob        = params.input_peaks_bed        ?: (reuse_root ? "${reuse_root}/10_merged_peaks/master/*_master_peaks.bed" : null)
+    def input_annotated_peaks_glob  = params.input_annotated_peaks  ?: (reuse_root ? "${reuse_root}/11_peak_quantification/*_annotated_peaks.txt" : null)
+    def input_diff_peaks_glob       = params.input_diff_peaks       ?: (reuse_root ? "${reuse_root}/12_differential_peaks/*_differential_peaks.txt" : null)
 
     log.info """\
     ========================================================================
@@ -36,9 +71,10 @@ workflow {
     ========================================================================
      experiment                 : ${params.experiment}
      input_dir                  : ${params.input_dir}
-     input_bam                  : ${params.input_bam}
-     input_tagdirs              : ${params.input_tagdirs}
-     input_bigwig               : ${params.input_bigwig}
+     input_bam                  : ${input_bam_glob}
+     input_tagdirs              : ${input_tagdirs_glob}
+     input_bigwig               : ${input_bigwig_glob}
+     reuse_from                 : ${reuse_root ?: 'none (use -resume for cached steps)'}
      outdir                     : ${params.outdir}
      samplesheet                : ${params.samplesheet}
      ----------------------------------------------------------------------
@@ -73,10 +109,10 @@ workflow {
     def expected_all_ids = sheet_ctx.all_sample_ids
 
     //
-    // Resolve indexed BAMs from Dropbox
+    // Resolve indexed BAMs from upstream input_dir
     //
     def ch_bam_bai = resolveInputFiles(
-        params.input_bam,
+        input_bam_glob,
         sheet_ctx,
         ['.bam'],
         [
@@ -89,10 +125,10 @@ workflow {
     )
 
     //
-    // Resolve HOMER Tag Directories from Dropbox
+    // Resolve HOMER Tag Directories from upstream input_dir
     //
     def ch_tagdirs = resolveInputFiles(
-        params.input_tagdirs,
+        input_tagdirs_glob,
         sheet_ctx,
         ['_tagdir'],
         [
@@ -104,10 +140,10 @@ workflow {
     )
 
     //
-    // Resolve BigWig files from Dropbox
+    // Resolve BigWig files from upstream input_dir
     //
     def ch_bigwig = resolveInputFiles(
-        params.input_bigwig,
+        input_bigwig_glob,
         sheet_ctx,
         ['.bw', '.bigWig'],
         [
@@ -121,71 +157,81 @@ workflow {
     //
     // Resolve optional upstream QC logs (graceful fallback if absent on older upstream runs)
     //
-    def upstream_trimmomatic_logs = files(params.input_trimmomatic_logs, checkIfExists: false)
-    def upstream_bowtie2_logs     = files(params.input_bowtie2_logs, checkIfExists: false)
-    def upstream_picard_dups      = files(params.input_picard_dup, checkIfExists: false)
-    def upstream_bam_stats        = files(params.input_bam_stats, checkIfExists: false)
+    def upstream_trimmomatic_logs = files(input_trimmomatic_logs_glob, checkIfExists: false)
+    def upstream_bowtie2_logs     = files(input_bowtie2_logs_glob, checkIfExists: false)
+    def upstream_picard_dups      = files(input_picard_dup_glob, checkIfExists: false)
+    def upstream_bam_stats        = files(input_bam_stats_glob, checkIfExists: false)
 
     //
-    // Resolve pre-existing per-sample peak files
+    // Resolve pre-existing per-sample peak files (only when reuse_from or input_sample_peaks is set)
     //
-    def ch_existing_sample_peaks = resolveInputFiles(
-        params.input_sample_peaks,
-        sheet_ctx,
-        [
-            '_macs2_merge_ready_peaks.bed',
-            '_homer_merge_ready_peaks.bed',
-            '_merge_ready_peaks.bed',
-            '_peaks.narrowPeak',
-            '_peaks.broadPeak',
-            '_peaks.bed',
-            '.narrowPeak',
-            '.broadPeak',
-            '.bed'
-        ],
-        [label: 'pre-existing sample peak file']
-    )
+    def ch_existing_sample_peaks = input_sample_peaks_glob
+        ? resolveInputFiles(
+            input_sample_peaks_glob,
+            sheet_ctx,
+            [
+                '_macs2_merge_ready_peaks.bed',
+                '_homer_merge_ready_peaks.bed',
+                '_merge_ready_peaks.bed',
+                '_peaks.narrowPeak',
+                '_peaks.broadPeak',
+                '_peaks.bed',
+                '.narrowPeak',
+                '.broadPeak',
+                '.bed'
+            ],
+            [label: 'pre-existing sample peak file']
+        )
+        : channel.empty()
 
     //
     // Resolve pre-existing condition-merged replicate peaks
     //
-    def ch_existing_replicated_peaks = resolveConditionFiles(
-        params.input_replicated_peaks,
-        sheet_ctx,
-        ['_replicated_peaks.bed', '.bed'],
-        [label: 'pre-existing replicated peak file']
-    )
+    def ch_existing_replicated_peaks = input_replicated_peaks_glob
+        ? resolveConditionFiles(
+            input_replicated_peaks_glob,
+            sheet_ctx,
+            ['_replicated_peaks.bed', '.bed'],
+            [label: 'pre-existing replicated peak file']
+        )
+        : channel.empty()
 
     //
     // Resolve pre-existing master peak files per target
     //
-    def ch_existing_master_peaks = resolveTargetFiles(
-        params.input_peaks_bed,
-        sheet_ctx,
-        ['_master_peaks.bed', '.bed'],
-        [label: 'pre-existing master peak file']
-    )
+    def ch_existing_master_peaks = input_peaks_bed_glob
+        ? resolveTargetFiles(
+            input_peaks_bed_glob,
+            sheet_ctx,
+            ['_master_peaks.bed', '.bed'],
+            [label: 'pre-existing master peak file']
+        )
+        : channel.empty()
 
     //
     // Resolve pre-existing annotated peak tables
     //
-    def ch_existing_annotated_peaks = resolveTargetFiles(
-        params.input_annotated_peaks,
-        sheet_ctx,
-        ['_annotated_peaks.txt', '.txt'],
-        [label: 'pre-existing annotated peak table']
-    )
+    def ch_existing_annotated_peaks = input_annotated_peaks_glob
+        ? resolveTargetFiles(
+            input_annotated_peaks_glob,
+            sheet_ctx,
+            ['_annotated_peaks.txt', '.txt'],
+            [label: 'pre-existing annotated peak table']
+        )
+        : channel.empty()
 
     //
     // Resolve pre-existing differential peak tables
     //
-    def ch_existing_diff_peaks = resolveContrastFiles(
-        params.input_diff_peaks,
-        contrast_map,
-        sheet_ctx,
-        ['_differential_peaks.txt', '.txt'],
-        [label: 'pre-existing differential peak table']
-    )
+    def ch_existing_diff_peaks = input_diff_peaks_glob
+        ? resolveContrastFiles(
+            input_diff_peaks_glob,
+            contrast_map,
+            sheet_ctx,
+            ['_differential_peaks.txt', '.txt'],
+            [label: 'pre-existing differential peak table']
+        )
+        : channel.empty()
 
     //
     // WORKFLOW: Run CUTANDRUN

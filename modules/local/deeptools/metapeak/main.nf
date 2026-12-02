@@ -31,7 +31,7 @@ process DEEPTOOLS_METAPEAK {
     def samples_label = (!raw_args2.contains('--samplesLabel') && meta.sample_names)
         ? "--samplesLabel ${meta.sample_names.join(' ')}"
         : (!raw_args2.contains('--samplesLabel') && meta.sample_name ? "--samplesLabel ${meta.sample_name}" : '')
-    def args2 = [raw_args2, samples_label].findAll { it }.join(' ')
+    def args2 = [raw_args2, samples_label].findAll { arg -> arg }.join(' ')
     prefix = task.ext.prefix ?: "${meta.id}"
     """
     computeMatrix reference-point \\

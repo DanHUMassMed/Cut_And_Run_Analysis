@@ -38,7 +38,7 @@ def parseSamplesheetRows(samplesheet_path) {
     }
 
     def raw_lines = sheet_file.readLines('UTF-8')
-    if (!raw_lines || raw_lines.every { it.trim().isEmpty() }) {
+    if (!raw_lines || raw_lines.every { line -> line.trim().isEmpty() }) {
         error(formatValidationError(
             'SAMPLESHEET VALIDATION FAILED',
             sheet_file,
@@ -46,9 +46,9 @@ def parseSamplesheetRows(samplesheet_path) {
         ))
     }
 
-    def header_line_idx = raw_lines.findIndexOf { !it.trim().isEmpty() }
+    def header_line_idx = raw_lines.findIndexOf { line -> !line.trim().isEmpty() }
     def header_raw = raw_lines[header_line_idx].replace('\uFEFF', '')
-    def header_cols = header_raw.split(',', -1).collect { it.trim() }
+    def header_cols = header_raw.split(',', -1).collect { col -> col.trim() }
 
     def missing_cols = required_columns.findAll { col -> !(col in header_cols) }
     if (missing_cols) {
@@ -79,7 +79,7 @@ def parseSamplesheetRows(samplesheet_path) {
             clean_row[clean_key] = v != null ? v.toString().trim() : ''
         }
         def line_num = idx < non_empty_line_numbers.size() ? non_empty_line_numbers[idx] : (idx + 2)
-        if (clean_row.values().any { !it.isEmpty() }) {
+        if (clean_row.values().any { val -> !val.isEmpty() }) {
             clean_row._line = line_num
             normalized_rows.add(clean_row)
         }
@@ -284,30 +284,30 @@ def validateSamplesheetRows(parsed) {
     }
 
     def non_igg_sample_ids = clean_samples.values()
-        .findAll { !isControlTarget(it) }
-        .collect { it.id } as Set
+        .findAll { sample -> !isControlTarget(sample) }
+        .collect { sample -> sample.id } as Set
 
     def control_sample_ids = clean_samples.values()
-        .findAll { isControlTarget(it) }
-        .collect { it.id } as Set
+        .findAll { sample -> isControlTarget(sample) }
+        .collect { sample -> sample.id } as Set
 
     def all_sample_ids = clean_samples.keySet() as Set
 
     def referenced_control_ids = clean_samples.values()
-        .findAll { !isControlTarget(it) && it.control_id }
-        .collect { it.control_id } as Set
+        .findAll { sample -> !isControlTarget(sample) && sample.control_id }
+        .collect { sample -> sample.control_id } as Set
 
     def samples_without_control = clean_samples.values()
-        .findAll { !isControlTarget(it) && !it.control_id }
-        .collect { it.id } as Set
+        .findAll { sample -> !isControlTarget(sample) && !sample.control_id }
+        .collect { sample -> sample.id } as Set
 
     def non_igg_targets = clean_samples.values()
-        .findAll { !isControlTarget(it) }
-        .collect { it.target } as Set
+        .findAll { sample -> !isControlTarget(sample) }
+        .collect { sample -> sample.target } as Set
 
     def non_igg_conditions = clean_samples.values()
-        .findAll { !isControlTarget(it) }
-        .collect { it.condition } as Set
+        .findAll { sample -> !isControlTarget(sample) }
+        .collect { sample -> sample.condition } as Set
 
     return [
         path                   : sheet_file.toString(),
@@ -320,9 +320,9 @@ def validateSamplesheetRows(parsed) {
         referenced_control_ids : referenced_control_ids,
         samples_without_control: samples_without_control,
         targets                : non_igg_targets,
-        all_targets            : clean_samples.values().collect { it.target } as Set,
+        all_targets            : clean_samples.values().collect { sample -> sample.target } as Set,
         conditions             : non_igg_conditions,
-        all_conditions         : clean_samples.values().collect { it.condition } as Set
+        all_conditions         : clean_samples.values().collect { sample -> sample.condition } as Set
     ]
 }
 
