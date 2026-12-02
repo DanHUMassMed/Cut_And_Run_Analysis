@@ -127,6 +127,7 @@ workflow PEAK_CALLING {
     // Step d (1): Merging replicate peak files per condition using bedtools
     //
     def ch_replicated_peaks = ch_existing_replicated_peaks
+    def ch_replicated_peaks_meta = channel.empty()
     if (params.run_merge_replicate_peaks) {
         def ch_grouped_condition_peaks = ch_active_sample_peaks
             .filter { meta, _bed -> !isControlTarget(meta) }
@@ -134,12 +135,22 @@ workflow PEAK_CALLING {
                 [ [ id: meta.condition, condition: meta.condition, target: meta.target, peak_mode: meta.peak_mode ], bed ]
             }
             .groupTuple(by: 0)
+            .map { meta, beds ->
+                def n_reps = beds instanceof List ? beds.size() : 1
+                def requested_min = params.min_replicate_overlap as int
+                def effective_min = Math.min(n_reps, requested_min)
+                if (effective_min < requested_min) {
+                    log.warn("[PEAK_CALLING] Condition '${meta.condition}' (target: ${meta.target}) has ${n_reps} replicate(s) (< min_replicate_overlap=${requested_min}); relaxing effective_min_overlap to ${effective_min}. Replicate reproducibility filtering is weakened or bypassed.")
+                }
+                [ meta, beds ]
+            }
 
         BEDTOOLS_MERGE_REPLICATES(
             ch_grouped_condition_peaks,
             params.min_replicate_overlap
         )
         ch_replicated_peaks = BEDTOOLS_MERGE_REPLICATES.out.bed
+        ch_replicated_peaks_meta = BEDTOOLS_MERGE_REPLICATES.out.metadata
     }
 
     //
@@ -163,9 +174,10 @@ workflow PEAK_CALLING {
     }
 
     emit:
-    macs2_peaks         = ch_macs2_peaks
-    homer_peaks         = ch_homer_peaks
-    active_sample_peaks = ch_active_sample_peaks
-    replicated_peaks    = ch_replicated_peaks
-    master_peaks        = ch_master_peaks
+    macs2_peaks           = ch_macs2_peaks
+    homer_peaks           = ch_homer_peaks
+    active_sample_peaks   = ch_active_sample_peaks
+    replicated_peaks      = ch_replicated_peaks
+    replicated_peaks_meta = ch_replicated_peaks_meta
+    master_peaks          = ch_master_peaks
 }

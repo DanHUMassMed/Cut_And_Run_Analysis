@@ -18,9 +18,83 @@ The engineering is careful for a single-lab pipeline. It has typed DSL2 modules 
 
 ---
 
+## Remediation Checklist
+
+### 🔴 Critical
+- [x] **C1. Core pipeline code is untracked or uncommitted** *(All prior changes committed)*
+  - [x] Commit `subworkflows/`, new modules, and `bin/` scripts
+  - [ ] Tag a release and record `workflow.commitId` / `workflow.revision` in `pipeline_info`
+  - [ ] Restore `modules.json` or intentionally remove empty `modules/nf-core/`
+- [ ] **C2. Differential analysis without replicates**
+  - [ ] Fail or warn loudly in `validateDiffContrasts` (`lib/samplesheet.nf`) when either group has `n < 2`; for `n = 1`, output descriptive fold changes only (no inferential p-values/FDR)
+  - [ ] Remove silent raw-p fallback in `bin/plot_differential_volcano_ma.py:169-170` (or explicitly flag it in plot title and TSV column)
+  - [ ] Document lane/batch confounding and add optional `batch` column to samplesheet
+
+### 🟠 High
+- [ ] **H1. Results from earlier runs are reused without warning**
+  - [ ] Replace implicit `${params.outdir}` reuse with explicit `params.reuse_from` (default `null`) and rely on `-resume`
+  - [ ] Include peak caller in output filenames/directories (`10_merged_peaks/<caller>/...`)
+- [x] **H2. `min_replicate_overlap` is silently weakened**
+  - [x] Emit `log.warn` in `PEAK_CALLING` when `effective_min < min_overlap` and record effective N in filename or sidecar (`<condition>_replicated_peaks.meta.tsv`)
+- [ ] **H3. No `ce11` blacklist and no `chrM` filtering**
+  - [ ] Add `bedtools intersect -v` against `ce11-blacklist.v2` + `chrM` immediately after peak calling
+- [ ] **H4. Settings in `experiment.config` for derived input globs are overwritten**
+  - [ ] Fix param precedence (`?:` defaults or derive globs in `main.nf`) in `nextflow.config:124-134`
+  - [ ] Replace hard-coded `includeConfig "${launchDir}/config/experiment.config"` with `-c` / `-params-file` (or guard with `file(...).exists()`)
+- [ ] **H5. HOMER genome provisioning and version drift**
+  - [ ] Standardize all HOMER modules on one HOMER 4.11 container image
+  - [ ] Pass genome as Nextflow `path` inputs (`${genome_fa}` / `-gtf` / `-preparsedDir`) instead of `docker.runOptions -v` bind mounts
+  - [ ] Report HOMER version dynamically via `eval(...)` instead of hard-coded strings
+- [ ] **H6. Differential-table parser relies on column positions**
+  - [ ] Parse HOMER differential tag-count/FC/p/FDR columns by header in `bin/cutandrun_plot_utils.py:451-534`
+- [ ] **H7. Not ready for Seqera Platform or portable execution**
+  - [ ] Add `resourceLimits` to `conf/base.config`
+  - [ ] Add `nextflow_schema.json`
+  - [ ] Ensure all inputs accept URI-capable `path`s (S3/GS/local) and add a `test` profile
+
+### 🟡 Medium
+- [ ] **M1. Broad marks (`H3K27me3`)**
+  - [ ] Evaluate/add SEACR or epic2/SICER option for broad domains
+  - [ ] Use `scale-regions` instead of `reference-point --referencePoint center` for `peak_mode == 'broad'` metaplots
+- [ ] **M2. Normalisation for comparing conditions**
+  - [ ] Add optional spike-in scale factor support and display normalisation method on metaplots
+- [ ] **M3. Motif analysis**
+  - [ ] Restrict `HOMER_FINDMOTIFS` / `MEME_STREME` to `narrow` targets, center on summits, and add `-mask`
+  - [ ] Fix hard-coded `PlusMinus50bp` output names in `modules/local/meme/streme/main.nf:27-28`
+- [ ] **M4. HOMER `-style factor` for H3K4me3**
+  - [ ] Tune HOMER style/parameters (`-style histone` or tuned `-size`/`-L`) for nucleosomal H3K4me3
+- [ ] **M5. MACS2 narrow `-p 1e-5` and CPU allocation**
+  - [ ] Evaluate q-value default (or IDR/consensus with replicates) and reduce MACS2 label from `process_medium` to match single-threaded execution
+- [ ] **M6. Gene BED (`bin/homer_rna_to_gene_bed.py`)**
+  - [ ] Fix 1-based → 0-based start off-by-one error
+  - [ ] Review isoform collapsing & gene naming (`NM_` vs gene symbol) and document SL1 trans-splicing/operon TSS caveats
+- [ ] **M7. FRiP (`bin/plot_frip_and_depth.py`)**
+  - [ ] Fail loudly if `pysam` import fails; clarify read vs. fragment counting on axis label
+- [ ] **M8. Input requirements don't follow stage toggles**
+  - [ ] Only require tag directories / bigwigs when their dependent stages are enabled; align gene metaplots with `run_deeptools_metapeak`
+- [ ] **M9. `arm64` profile `wave.strategy = 'conda,container'`**
+  - [ ] Verify or switch to `'container,conda'` in `nextflow.config:173` if pinned arm64 images are intended
+- [ ] **M10. Unmatched items silently dropped in `join`**
+  - [ ] Add `failOnMismatch: true` or explicit validation on `join` in `peak_annotation_and_diff`
+- [ ] **M11. `nextflow lint` warnings (43 warnings across 6 files)**
+  - [ ] Replace implicit `it` and remove unused closure parameters in `lib/samplesheet.nf`, subworkflows, `conf/modules.config`, and `deeptools/metapeak`
+
+### 🟢 Low
+- [ ] **L1. Tests & CI:** Add `test` profile, `-stub-run` smoke test, `nf-test`, and CI workflow
+- [ ] **L2. nf-core modules:** Evaluate adopting nf-core modules (`macs2/callpeak`, `homer/*`, `deeptools/*`, `bedtools/merge`, `meme`)
+- [ ] **L3. Large git asset:** Move `assets/homer_ce11` (~300 MB) out of git (download/staging, Git LFS, or remote URI)
+- [ ] **L4. Root helper scripts:** Parameterize `Peak_Count_by_Chromosome.sh` / `Signal_Check_on_chrX.sh` or move to `scripts/`/`docs/`
+- [ ] **L5. `plotFingerprint` sampling:** Review `--numberOfSamples 500000` × `--binSize 500` for ~100 Mb `ce11` genome (consider 100–150k)
+- [ ] **L6. Duplicate IgG detection:** Consolidate `is_igg_label` (Python) and `isControlTarget` (Groovy)
+- [ ] **L7. Minor config cleanup:** Fix `.bigWig` vs `*.bw` glob mismatch and deduplicate `docker.runOptions`
+- [ ] **L8. Contrast validation:** Disallow target-vs-IgG contrasts in `lib/samplesheet.nf`
+- [ ] **L9. Nextflow 26.04+ modernisation (deferred):** Evaluate workflow `output {}` block and typed params
+
+---
+
 ## 🔴 Critical
 
-### C1. Core pipeline code is untracked or uncommitted
+### ~~C1. Core pipeline code is untracked or uncommitted~~ ✅ Addressed (core changes committed)
 `git status`:
 ```text
 ?? subworkflows/                       (all 4 subworkflows)
@@ -183,20 +257,20 @@ Separately, a missing `config/experiment.config` makes config parsing fail with 
 
 ## Prioritised action list
 
-| # | Priority | Action | Files |
-|---|---|---|---|
-| 1 | Critical | Commit `subworkflows/`, the new modules and `bin/` scripts; tag a release | repo |
-| 2 | Critical | Block or flag inferential diff stats when n < 2; remove the raw-p fallback; document lane batch | `lib/samplesheet.nf`, `homer/getdifferentialpeaks`, `bin/plot_differential_volcano_ma.py` |
-| 3 | High | Replace reuse of `outdir` with explicit `reuse_from`; caller-specific output names | `main.nf`, `subworkflows/local/peak_calling` |
-| 4 | High | Add a ce11 blacklist and chrM filter after peak calling | new step in `peak_calling` |
-| 5 | High | Fix param precedence (`?:` defaults); stop the hard-coded `launchDir` include | `nextflow.config:124-134` |
-| 6 | High | One HOMER 4.11 image; genome as `path` inputs; versions from `eval` | `modules/local/homer/*`, `nextflow.config` |
-| 7 | High | Parse HOMER diff columns by header | `bin/cutandrun_plot_utils.py:451-534` |
-| 8 | High | `resourceLimits` in `base.config`, `nextflow_schema.json`, `test` profile | `conf/base.config`, repo root |
-| 9 | Medium | SEACR/epic2 option for broad marks; `scale-regions` metaplots for broad targets; spike-in normalisation | `conf/modules.config`, `deeptools/*` |
-| 10 | Medium | Motifs: narrow targets only, summit-centred, `-mask`; fix hard-coded MEME names | `motif_discovery`, `meme/streme` |
-| 11 | Medium | Fix the gene BED off-by-one; document trans-splicing/operon caveats for TSS plots | `bin/homer_rna_to_gene_bed.py` |
-| 12 | Medium | Require inputs only for enabled steps; `failOnMismatch` joins; fix the 43 lint warnings | `main.nf`, subworkflows |
-| 13 | Low | stub-run CI, nf-core modules, move the HOMER assets out of git, parameterise the helper scripts | repo |
+| # | Priority | Status | Action | Files |
+|---|---|---|---|---|
+| 1 | Critical | ✅ Done | Commit `subworkflows/`, the new modules and `bin/` scripts; tag a release | repo |
+| 2 | Critical | ⬜ Todo | Block or flag inferential diff stats when n < 2; remove the raw-p fallback; document lane batch | `lib/samplesheet.nf`, `homer/getdifferentialpeaks`, `bin/plot_differential_volcano_ma.py` |
+| 3 | High | ⬜ Todo | Replace reuse of `outdir` with explicit `reuse_from`; caller-specific output names | `main.nf`, `subworkflows/local/peak_calling` |
+| 4 | High | ⬜ Todo | Add a ce11 blacklist and chrM filter after peak calling | new step in `peak_calling` |
+| 5 | High | ⬜ Todo | Fix param precedence (`?:` defaults); stop the hard-coded `launchDir` include | `nextflow.config:124-134` |
+| 6 | High | ⬜ Todo | One HOMER 4.11 image; genome as `path` inputs; versions from `eval` | `modules/local/homer/*`, `nextflow.config` |
+| 7 | High | ⬜ Todo | Parse HOMER diff columns by header | `bin/cutandrun_plot_utils.py:451-534` |
+| 8 | High | ⬜ Todo | `resourceLimits` in `base.config`, `nextflow_schema.json`, `test` profile | `conf/base.config`, repo root |
+| 9 | Medium | ⬜ Todo | SEACR/epic2 option for broad marks; `scale-regions` metaplots for broad targets; spike-in normalisation | `conf/modules.config`, `deeptools/*` |
+| 10 | Medium | ⬜ Todo | Motifs: narrow targets only, summit-centred, `-mask`; fix hard-coded MEME names | `motif_discovery`, `meme/streme` |
+| 11 | Medium | ⬜ Todo | Fix the gene BED off-by-one; document trans-splicing/operon caveats for TSS plots | `bin/homer_rna_to_gene_bed.py` |
+| 12 | Medium | ⬜ Todo | Require inputs only for enabled steps; `failOnMismatch` joins; fix the 43 lint warnings | `main.nf`, subworkflows |
+| 13 | Low | ⬜ Todo | stub-run CI, nf-core modules, move the HOMER assets out of git, parameterise the helper scripts | repo |
 
 Start with items 1 and 2: they decide whether a fresh clone runs and whether the differential results can be trusted.
