@@ -97,7 +97,15 @@ workflow {
     //
     def experiment_config = "${launchDir}/config/experiment.config"
     def sheet_ctx         = loadAndValidateSamplesheet(params.samplesheet)
-    def contrast_map      = validateDiffContrasts(params.diff_contrasts, sheet_ctx, experiment_config)
+    def contrast_map      = validateDiffContrasts(
+        params.diff_contrasts,
+        sheet_ctx,
+        experiment_config,
+        [
+            run_diffpeaks      : params.run_homer_diffpeaks,
+            allow_unreplicated : params.allow_unreplicated_diff
+        ]
+    )
 
     // Warn when IgG control subtraction is enabled on a sheet with mixed controlled/uncontrolled samples
     if (params.use_igg_control && sheet_ctx.referenced_control_ids && sheet_ctx.samples_without_control) {

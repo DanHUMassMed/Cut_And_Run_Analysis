@@ -89,12 +89,17 @@ workflow PEAK_ANNOTATION_AND_DIFF {
             }
             .combine(ch_master_by_target, by: 0)
             .map { _target, contrast, treat_tagdirs, bg_tagdirs, _master_meta, master_bed ->
+                def treat_n = treat_tagdirs instanceof List ? treat_tagdirs.size() : 1
+                def bg_n    = bg_tagdirs instanceof List ? bg_tagdirs.size() : 1
                 [
                     [
-                        id        : contrast.id,
-                        treatment : contrast.treatment,
-                        background: contrast.background,
-                        target    : contrast.target
+                        id             : contrast.id,
+                        treatment      : contrast.treatment,
+                        background     : contrast.background,
+                        target         : contrast.target,
+                        treatment_n    : treat_n,
+                        background_n   : bg_n,
+                        is_unreplicated: (treat_n < 2 || bg_n < 2)
                     ],
                     treat_tagdirs,
                     bg_tagdirs,

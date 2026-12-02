@@ -33,6 +33,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--log2fc-threshold", type=float, default=1.0, help="Absolute log2FC threshold (default: 1.0)")
     parser.add_argument("--top-n-labels", type=int, default=12, help="Number of top genes to label on plots")
     parser.add_argument("--out-prefix", type=Path, required=False, default=None, help="Output file prefix")
+    parser.add_argument(
+        "--unreplicated",
+        action="store_true",
+        help="Flag contrast as unreplicated (n < 2 in at least one group; exploratory fold-change only)",
+    )
     return parser.parse_args()
 
 
@@ -57,8 +62,14 @@ def write_top_differential_tsv(
     log2fc_threshold: float,
     treatment: str,
     background: str,
+    unreplicated: bool = False,
 ) -> None:
     tsv_path.parent.mkdir(parents=True, exist_ok=True)
+
+    if unreplicated:
+        sig_metric = "Raw_P_Unreplicated_Exploratory" if use_raw_pvalue else "FDR_Unreplicated_Exploratory"
+    else:
+        sig_metric = "Raw_P_Fallback" if use_raw_pvalue else "FDR"
 
     def sort_key(r: DifferentialPeakRow) -> tuple[int, float, float]:
         sig_val = r.p_value if use_raw_pvalue else r.fdr
@@ -70,7 +81,8 @@ def write_top_differential_tsv(
     with tsv_path.open("w", encoding="utf-8") as handle:
         handle.write(
             "PeakID\tChr\tStart\tEnd\tGene_Name\tGene_Description\tGenomic_Feature\tDistance_to_TSS\t"
-            f"Mean_{background}_Tags\tMean_{treatment}_Tags\tLog2_Fold_Change\tP_Value\tAdj_P_Value_FDR\tDirection\n"
+            f"Mean_{background}_Tags\tMean_{treatment}_Tags\tLog2_Fold_Change\tP_Value\tAdj_P_Value_FDR\t"
+            "Significance_Metric\tDirection\n"
         )
         for r in sorted_rows[:500]:
             sig_val = r.p_value if use_raw_pvalue else r.fdr
@@ -84,7 +96,7 @@ def write_top_differential_tsv(
             handle.write(
                 f"{r.peak_id}\t{r.chrom}\t{r.start}\t{r.end}\t{r.gene_name}\t{r.gene_description}\t"
                 f"{r.annotation_category}\t{dist_str}\t{r.bg_tag_count:.2f}\t{r.treat_tag_count:.2f}\t"
-                f"{r.log2_fc:.4f}\t{r.p_value:.4e}\t{r.fdr:.4e}\t{direction}\n"
+                f"{r.log2_fc:.4f}\t{r.p_value:.4e}\t{r.fdr:.4e}\t{sig_metric}\t{direction}\n"
             )
 
 
@@ -156,6 +168,7 @@ def render_volcano_and_ma(
     log2fc_threshold: float,
     top_n_labels: int,
     out_prefix: Path,
+    unreplicated: bool = False,
 ) -> None:
     configure_matplotlib_style()
 
@@ -177,6 +190,7 @@ def render_volcano_and_ma(
         log2fc_threshold=log2fc_threshold,
         treatment=treatment,
         background=background,
+        unreplicated=unreplicated,
     )
 
     log2_fcs = np.array([r.log2_fc for r in rows], dtype=np.float64)
@@ -353,7 +367,8 @@ def render_volcano_and_ma(
     despine_axis(ax_ma)
 
     target_str = f" [{target}]" if target else ""
-    fig.suptitle(f"Differential Peak Analysis: {contrast_id}{target_str}", y=1.03)
+    unrep_str = "  —  [UNREPLICATED: EXPLORATORY FOLD CHANGE ONLY]" if unreplicated else ""
+    fig.suptitle(f"Differential Peak Analysis: {contrast_id}{target_str}{unrep_str}", y=1.03)
     fig.tight_layout()
     save_dual_figure(fig, out_prefix)
 
@@ -375,6 +390,7 @@ def main() -> None:
         log2fc_threshold=args.log2fc_threshold,
         top_n_labels=args.top_n_labels,
         out_prefix=out_prefix,
+        unreplicated=args.unreplicated,
     )
 
 

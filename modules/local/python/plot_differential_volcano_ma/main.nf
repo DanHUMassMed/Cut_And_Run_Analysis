@@ -32,6 +32,7 @@ process PLOT_DIFFERENTIAL_VOLCANO_MA {
     def treatment  = meta.treatment
     def background = meta.background
     def target     = meta.target
+    def unrep_flag = meta.is_unreplicated ? '--unreplicated' : ''
     """
     plot_differential_volcano_ma.py \\
         --diff-file ${diff_peaks_txt} \\
@@ -40,6 +41,7 @@ process PLOT_DIFFERENTIAL_VOLCANO_MA {
         --background ${background} \\
         --target "${target}" \\
         --out-prefix ${prefix}_volcano_ma \\
+        ${unrep_flag} \\
         ${args}
     """
 

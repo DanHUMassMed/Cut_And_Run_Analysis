@@ -99,6 +99,18 @@ def parseSamplesheetRows(samplesheet_path) {
     ]
 }
 
+def inferSampleBatch(row, sample_id) {
+    def explicit_batch = row.containsKey('batch') ? (row.batch ?: '').toString().trim() : ''
+    if (explicit_batch) {
+        return explicit_batch
+    }
+    def lane_matcher = (sample_id.toString() =~ /_L(\d{3})(?:_|$)/)
+    if (lane_matcher.find()) {
+        return "L${lane_matcher.group(1)}"
+    }
+    return null
+}
+
 def validateSamplesheetRows(parsed) {
     def sheet_file = parsed.file
     def rows       = parsed.rows
@@ -230,6 +242,7 @@ def validateSamplesheetRows(parsed) {
             peak_mode  : is_igg ? null : peak_mode,
             replicate  : replicate ?: 1,
             control_id : control_id ?: null,
+            batch      : inferSampleBatch(row, sample_id),
             _line      : line_num
         ]
     }
@@ -260,6 +273,8 @@ def validateSamplesheetRows(parsed) {
         def ctrl_meta = samples[ctrl_id]
         if (!isControlTarget(ctrl_meta)) {
             errors.add("[Line ${meta._line}] Invalid control_id '${ctrl_id}' for sample_id '${meta.id}': sample '${ctrl_id}' has target '${ctrl_meta.target}', but control_id must reference an 'IgG' sample.")
+        } else if (meta.batch && ctrl_meta.batch && meta.batch != ctrl_meta.batch) {
+            log.warn "[Line ${meta._line}] Batch/lane mismatch with IgG control: sample '${meta.id}' (${meta.sample_name}, batch/lane '${meta.batch}') references control_id '${ctrl_id}' (${ctrl_meta.sample_name}, batch/lane '${ctrl_meta.batch}'). Matched IgG controls should ideally come from the same prep/sequencing batch."
         }
     }
 
@@ -331,18 +346,29 @@ def loadAndValidateSamplesheet(samplesheet_path) {
     return validateSamplesheetRows(parsed)
 }
 
-def validateDiffContrasts(diff_contrasts, sheet_ctx, config_path = null) {
+def validateDiffContrasts(diff_contrasts, sheet_ctx, config_path = null, Map opts = [:]) {
     if (!diff_contrasts) {
         return [:]
     }
 
-    def source_path   = config_path ?: "${launchDir}/config/experiment.config"
-    def safe_id_re    = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
-    def errors        = []
-    def seen_ids      = [:]
-    def contrast_map  = [:]
-    def valid_targets = sheet_ctx.targets.sort().join(', ')
-    def valid_conds   = sheet_ctx.all_conditions.sort().join(', ')
+    def source_path        = config_path ?: "${launchDir}/config/experiment.config"
+    def run_diffpeaks      = opts.run_diffpeaks ?: false
+    def allow_unreplicated = opts.allow_unreplicated ?: false
+    def safe_id_re         = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+    def errors             = []
+    def seen_ids           = [:]
+    def contrast_map       = [:]
+    def valid_targets      = sheet_ctx.targets.sort().join(', ')
+    def valid_conds        = sheet_ctx.all_conditions.sort().join(', ')
+
+    def cond_rep_counts = [:].withDefault { 0 }
+    def cond_batches    = [:].withDefault { [] as Set }
+    sheet_ctx.samples.values().each { meta ->
+        cond_rep_counts[meta.condition] = cond_rep_counts[meta.condition] + 1
+        if (meta.batch) {
+            cond_batches[meta.condition].add(meta.batch)
+        }
+    }
 
     diff_contrasts.eachWithIndex { c, idx ->
         def entry_num  = idx + 1
@@ -394,11 +420,32 @@ def validateDiffContrasts(diff_contrasts, sheet_ctx, config_path = null) {
             }
         }
 
+        def treat_n         = cond_rep_counts[treatment] ?: 0
+        def bg_n            = cond_rep_counts[background] ?: 0
+        def is_unreplicated = (treat_n < 2 || bg_n < 2)
+
+        if (is_unreplicated && (treatment in sheet_ctx.all_conditions) && (background in sheet_ctx.all_conditions)) {
+            if (run_diffpeaks && !allow_unreplicated) {
+                errors.add("[Contrast '${cid}'] Unreplicated differential contrast: treatment '${treatment}' has n=${treat_n} and background '${background}' has n=${bg_n} (minimum n=2 replicates per group required for valid p-values/FDR). Add replicates, set run_homer_diffpeaks = false, or explicitly opt in to exploratory fold-change-only mode with allow_unreplicated_diff = true.")
+            } else if (run_diffpeaks && allow_unreplicated) {
+                log.warn "[Contrast '${cid}'] Running UNREPLICATED differential analysis (treatment '${treatment}' n=${treat_n} vs background '${background}' n=${bg_n}) because params.allow_unreplicated_diff = true. Reported p-values/FDR are exploratory only; interpret fold changes descriptively."
+            }
+        }
+
+        def treat_batches = cond_batches[treatment] ?: ([] as Set)
+        def bg_batches    = cond_batches[background] ?: ([] as Set)
+        if (treat_batches && bg_batches && treat_batches.intersect(bg_batches).isEmpty()) {
+            log.warn "[Contrast '${cid}'] Potential batch/lane confounding: treatment '${treatment}' (${treat_batches.sort().join(', ')}) and background '${background}' (${bg_batches.sort().join(', ')}) have no overlapping batches/lanes. Interpret differential comparisons cautiously."
+        }
+
         contrast_map[cid] = [
-            id        : cid,
-            treatment : treatment,
-            background: background,
-            target    : target
+            id             : cid,
+            treatment      : treatment,
+            background     : background,
+            target         : target,
+            treatment_n    : treat_n,
+            background_n   : bg_n,
+            is_unreplicated: is_unreplicated
         ]
     }
 
