@@ -29,10 +29,17 @@ process DEEPTOOLS_METAPEAK {
     def matrix_mode = (meta.peak_mode == 'broad') ? 'scale-regions' : 'reference-point'
     def args = task.ext.args ?: ''
     def raw_args2 = task.ext.args2 ?: ''
+    def norm_label = (task.ext.norm_label ?: '').toString().replace("'", '')
     def samples_label = (!raw_args2.contains('--samplesLabel') && meta.sample_names)
         ? "--samplesLabel ${meta.sample_names.join(' ')}"
         : (!raw_args2.contains('--samplesLabel') && meta.sample_name ? "--samplesLabel ${meta.sample_name}" : '')
-    def args2 = [raw_args2, samples_label].findAll { arg -> arg }.join(' ')
+    def plot_title = (!raw_args2.contains('--plotTitle') && norm_label)
+        ? "--plotTitle '${meta.id} (${matrix_mode}) | Norm: ${norm_label}'"
+        : ''
+    def y_axis_label = (!raw_args2.contains('--yAxisLabel') && norm_label)
+        ? "--yAxisLabel 'Signal (${norm_label})'"
+        : ''
+    def args2 = [raw_args2, samples_label, plot_title, y_axis_label].findAll { arg -> arg }.join(' ')
     prefix = task.ext.prefix ?: "${meta.id}"
     """
     computeMatrix ${matrix_mode} \\

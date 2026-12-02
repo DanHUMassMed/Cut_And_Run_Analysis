@@ -33,6 +33,14 @@ process DEEPTOOLS_GENE_METAPLOT {
     def tss_args      = task.ext.args  ?: ''
     def genebody_args = task.ext.args2 ?: ''
     def heatmap_args  = task.ext.args3 ?: ''
+    def norm_label    = (task.ext.norm_label ?: '').toString().replace("'", '')
+    def y_axis_arg    = norm_label ? "--yAxisLabel 'Signal (${norm_label})'" : ''
+    def tss_title_arg = norm_label
+        ? "--plotTitle '${meta.id} TSS | Norm: ${norm_label}'"
+        : "--plotTitle '${meta.id} TSS'"
+    def gb_title_arg  = norm_label
+        ? "--plotTitle '${meta.id} Gene Body | Norm: ${norm_label}'"
+        : "--plotTitle '${meta.id} Gene Body'"
     def samples_label = meta.sample_names
         ? "--samplesLabel ${meta.sample_names.join(' ')}"
         : (meta.sample_name ? "--samplesLabel ${meta.sample_name}" : '')
@@ -53,12 +61,16 @@ process DEEPTOOLS_GENE_METAPLOT {
         --perGroup \\
         ${samples_label} \\
         --refPointLabel TSS \\
+        ${tss_title_arg} \\
+        ${y_axis_arg} \\
         -o ${prefix}_tss_profile.pdf
 
     plotHeatmap \\
         -m ${prefix}_tss_matrix.mat.gz \\
         ${samples_label} \\
         --refPointLabel TSS \\
+        ${tss_title_arg} \\
+        ${y_axis_arg} \\
         ${heatmap_args} \\
         -o ${prefix}_tss_heatmap.pdf
 
@@ -77,6 +89,8 @@ process DEEPTOOLS_GENE_METAPLOT {
         ${samples_label} \\
         --startLabel TSS \\
         --endLabel TES \\
+        ${gb_title_arg} \\
+        ${y_axis_arg} \\
         -o ${prefix}_genebody_profile.pdf
 
     plotHeatmap \\
@@ -84,6 +98,8 @@ process DEEPTOOLS_GENE_METAPLOT {
         ${samples_label} \\
         --startLabel TSS \\
         --endLabel TES \\
+        ${gb_title_arg} \\
+        ${y_axis_arg} \\
         ${heatmap_args} \\
         -o ${prefix}_genebody_heatmap.pdf
     """
