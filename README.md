@@ -22,8 +22,10 @@ This repository contains **read-only pipeline code**. Experiment runs live in ex
 3. Launch the pipeline:
    ```bash
    ./run.sh
+   # or pinned to a git release tag:
+   PIPELINE="DanHUMassMed/Cut_And_Run_Analysis" PIPELINE_REVISION="v0.1.0" ./run.sh
    # or directly:
-   nextflow -c config/experiment.config run /path/to/Cut_And_Run_Analysis -profile docker,arm64 -resume
+   nextflow -c config/experiment.config run DanHUMassMed/Cut_And_Run_Analysis -r v0.1.0 -profile docker,arm64 -resume
    ```
 
 ## Step Toggles
