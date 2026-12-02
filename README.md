@@ -7,7 +7,7 @@ Modular **Nextflow DSL2** (`>=25.10.4`) downstream CUT&RUN peak analysis pipelin
 | Stage | Subworkflow | Processes | Output Directory |
 | :--- | :--- | :--- | :--- |
 | **Peak Calling** | `PEAK_CALLING` | `MACS2_CALLPEAK`, `HOMER_FINDPEAKS` | `09_peaks/{macs2,homer}` |
-| **Peak Merging** | `PEAK_CALLING` | `BEDTOOLS_MERGE_REPLICATES`, `BEDTOOLS_MERGE_MASTER` | `10_merged_peaks/{replicates,master}` |
+| **Peak Merging** | `PEAK_CALLING` | `BEDTOOLS_MERGE_REPLICATES`, `BEDTOOLS_MERGE_MASTER` | `10_merged_peaks/<caller>/{replicates,master}` |
 | **Annotation & Diff** | `PEAK_ANNOTATION_AND_DIFF` | `HOMER_ANNOTATEPEAKS`, `HOMER_GETDIFFERENTIALPEAKS` | `11_peak_quantification`, `12_differential_peaks` |
 | **Metapeak & Gene Plots** | `QC_AND_PLOTS` | `DEEPTOOLS_METAPEAK`, `UTIL_PREPARE_GENE_BED`, `DEEPTOOLS_GENE_METAPLOT` | `13_metapeak_plots` |
 | **Motif Discovery** | `MOTIF_DISCOVERY` | `HOMER_FINDMOTIFSGENOME`, `MEME_STREME` | `14_motifs/{homer,meme_streme}` |

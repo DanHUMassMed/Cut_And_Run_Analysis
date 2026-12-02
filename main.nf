@@ -60,8 +60,8 @@ workflow {
     // params.reuse_from or an explicit params.input_* override is provided.
     def reuse_root                  = params.reuse_from ? params.reuse_from.toString().replaceAll(/\/+$/, '') : null
     def input_sample_peaks_glob     = params.input_sample_peaks     ?: (reuse_root ? "${reuse_root}/09_peaks/${params.active_peak_caller}/*_${params.active_peak_caller}_merge_ready_peaks.bed" : null)
-    def input_replicated_peaks_glob = params.input_replicated_peaks ?: (reuse_root ? "${reuse_root}/10_merged_peaks/replicates/*_replicated_peaks.bed" : null)
-    def input_peaks_bed_glob        = params.input_peaks_bed        ?: (reuse_root ? "${reuse_root}/10_merged_peaks/master/*_master_peaks.bed" : null)
+    def input_replicated_peaks_glob = params.input_replicated_peaks ?: (reuse_root ? "${reuse_root}/10_merged_peaks/${params.active_peak_caller}/replicates/*_replicated_peaks.bed" : null)
+    def input_peaks_bed_glob        = params.input_peaks_bed        ?: (reuse_root ? "${reuse_root}/10_merged_peaks/${params.active_peak_caller}/master/*_master_peaks.bed" : null)
     def input_annotated_peaks_glob  = params.input_annotated_peaks  ?: (reuse_root ? "${reuse_root}/11_peak_quantification/*_annotated_peaks.txt" : null)
     def input_diff_peaks_glob       = params.input_diff_peaks       ?: (reuse_root ? "${reuse_root}/12_differential_peaks/*_differential_peaks.txt" : null)
 
