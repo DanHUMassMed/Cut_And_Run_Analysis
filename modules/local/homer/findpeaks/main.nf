@@ -23,7 +23,7 @@ process HOMER_FINDPEAKS {
     tuple val(meta), path("${prefix}_peaks.txt"), emit: txt
     tuple val(meta), path("${prefix}_peaks.bed"), emit: bed
     tuple val(meta), path("${prefix}_homer_merge_ready_peaks.bed"), emit: merge_ready_bed
-    tuple val("${task.process}"), val('homer'), eval('awk -F"\\t" \'$1=="homer"{gsub(/^v/,"",$2); print $2}\' /opt/conda/share/homer/config.txt'), emit: versions_homer, topic: versions
+    tuple val("${task.process}"), val('homer'), eval('grep -m1 "^homer[[:space:]]" /opt/conda/share/homer/config.txt | cut -f2 | sed "s/^v//"'), emit: versions_homer, topic: versions
 
 
     script:
